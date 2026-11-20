@@ -67,8 +67,21 @@ function App() {
       if (data.files.length > 0) await uploadFiles(session.id, data.files);
 
       if (data.includePast) {
-        const r = await fetch(`${API_Base}/screening/${session.id}/import-past`, { method: 'POST' });
-        if (!r.ok) alert("Could not add applicants from past screenings. You can continue with the resumes already uploaded.");
+        // Import failure must not block the flow: the uploaded resumes are already in
+        try {
+          const r = await fetch(`${API_Base}/screening/${session.id}/import-past`, { method: 'POST' });
+          if (!r.ok) throw new Error(`import-past ${r.status}`);
+          const { imported = 0, skipped_duplicates = 0 } = await r.json();
+          if (imported === 0) {
+            alert("No new applicants found in past screenings.");
+          } else {
+            const dupes = skipped_duplicates > 0 ? ` (${skipped_duplicates} duplicates skipped)` : "";
+            alert(`Added ${imported} applicant(s) from past screenings${dupes}`);
+          }
+        } catch (err) {
+          console.error(err);
+          alert("Couldn't add past applicants. You can continue with the uploaded resumes.");
+        }
       }
 
       setStep('criteria');
