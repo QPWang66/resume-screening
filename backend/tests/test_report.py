@@ -73,3 +73,13 @@ def test_report_escapes_html(client, db, make_session):
 
 def test_report_unknown_session_404(client):
     assert client.get("/api/screening/nope/report").status_code == 404
+
+
+def test_report_keeps_note_line_breaks(client, db, make_session):
+    sid = make_session(db, title="Analyst")
+    db.add(_cand(sid, "dana.pdf", 88, "shortlist", notes="line one\nline two"))
+    db.commit()
+    html = _get(client, sid)
+    assert "line one\nline two" in html
+    assert ".notes{font-size:13px;margin-top:6px;white-space:pre-line}" in html
+    assert html.count("Analyst") >= 2  # title computed once, used in <title> and <h1>

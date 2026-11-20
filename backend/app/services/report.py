@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 from html import escape
 
+from app.api.screening import _session_title
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 
@@ -20,7 +21,7 @@ h1{margin:4px 0;font-size:24px}
 .cols div{flex:1}
 .cols h3{margin:6px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 ul{margin:0;padding-left:18px}
-.notes{font-size:13px;margin-top:6px}
+.notes{font-size:13px;margin-top:6px;white-space:pre-line}
 footer{margin-top:20px;border-top:1px solid #bbb;padding-top:8px;font-size:12px;color:#444}
 @media print{body{margin:0;max-width:none}.cand{break-inside:avoid;page-break-inside:avoid}}
 """
@@ -73,9 +74,7 @@ def _audit_line(candidates: list[Candidate]) -> str:
 
 
 def render_shortlist_html(session: ScreeningSession, candidates: list[Candidate]) -> str:
-    # imported here: screening.py is a large router module, avoid import cycles at load
-    from app.api.screening import _session_title
-
+    title = escape(_session_title(session))
     ranked = sorted(candidates, key=lambda c: (c.final_score is None, -(c.final_score or 0)))
     shortlisted = [c for c in ranked if c.decision == "shortlist"]
     banner = ""
@@ -92,8 +91,8 @@ def render_shortlist_html(session: ScreeningSession, candidates: list[Candidate]
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{escape(_session_title(session))} · Shortlist</title><style>{_STYLE}</style></head><body>"
-        f'<header><div class="brand">Resume Screener</div><h1>{escape(_session_title(session))}</h1>'
+        f"<title>{title} · Shortlist</title><style>{_STYLE}</style></head><body>"
+        f'<header><div class="brand">Resume Screener</div><h1>{title}</h1>'
         f'<p class="meta">Generated {today}</p><p class="meta">{escape(counts)}</p>'
         f"{_audit_line(shown)}</header>{banner}{body}"
         "<footer>AI-assisted triage. Final decisions were made by a person.</footer></body></html>"
