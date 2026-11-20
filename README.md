@@ -58,16 +58,22 @@ flowchart LR
 
 ## 🚀 Quick start
 
-### Option A: Docker (easiest)
+### Option A: Windows, no setup (for HR users)
+
+Double-click **`START.bat`**. On first run it installs Python if it's missing (via `winget`), sets up its components in `%LOCALAPPDATA%\ResumeScreener`, and opens **http://localhost:8000**. The app then asks for an Anthropic API key once and saves it in `data/llm_settings.json`. Plain-English steps are in [HOW TO START.txt](HOW%20TO%20START.txt).
+
+**To share it:** run `make-share-zip.bat` and send `ResumeScreener.zip`. The zip holds committed files plus the built UI, so it never includes `.env`, `data/` (your key, database and uploads) or `resumes/`.
+
+### Option B: Docker
 
 ```bash
-cp .env.example .env      # optional: start.sh creates it; edit to pick Claude or Ollama
-./start.sh                # Windows: double-click START.bat
+cp .env.example .env      # edit to pick Claude or Ollama
+docker-compose up -d --build
 ```
 
-Open **http://localhost:3000**. A non-technical walkthrough is in [docs/INSTALLATION_GUIDE.md](docs/INSTALLATION_GUIDE.md).
+Open **http://localhost:3000**.
 
-### Option B: Local dev
+### Option C: Local dev
 
 ```bash
 # Backend (http://localhost:8000, API docs at /docs)
@@ -89,7 +95,7 @@ npm run dev
 
 ## ⚙️ Configuration
 
-All settings are environment variables (`.env`). The LLM settings can also be changed live from the UI.
+All settings are environment variables (`.env`). The LLM settings can also be changed from the UI; those are saved in `data/llm_settings.json` and win over `.env`.
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -117,7 +123,7 @@ backend/
     models/      SQLModel tables
 frontend/
   src/components/  upload → criteria chat → progress → results
-docs/            PRD and installation guide
+docs/            PRD and plans
 data/            SQLite DB + uploads (gitignored)
 ```
 
@@ -126,9 +132,9 @@ data/            SQLite DB + uploads (gitignored)
 Resumes are personal data. Handle them that way.
 
 - **Local-first:** with Ollama, nothing leaves your machine. With Claude, resume text is sent to Anthropic's API.
-- **No authentication:** this is a single-user, localhost tool. Docker binds the API to `127.0.0.1` only. Don't expose it to a network without adding auth.
+- **No authentication:** this is a single-user, localhost tool. `START.bat` and Docker bind the API to `127.0.0.1` only. Don't expose it to a network without adding auth.
 - Uploads are restricted to PDFs, size-capped, and stored under sanitized filenames.
-- `.env`, the database, uploads and `resumes/` are all gitignored. Never commit candidate files or API keys.
+- `.env`, `data/` (database, uploads, saved API key) and `resumes/` are all gitignored. Never commit candidate files or API keys.
 
 > ⚠️ AI scores are a triage aid, not a hiring decision. A human should review every shortlist.
 

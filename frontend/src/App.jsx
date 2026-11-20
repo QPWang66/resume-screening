@@ -27,6 +27,14 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // First run: no API key saved yet, so ask for one straight away
+  useEffect(() => {
+    fetch(`${API_Base}/config/llm`)
+      .then(r => r.json())
+      .then(c => { if (c.provider === 'anthropic' && !c.api_key) setIsSettingsOpen(true); })
+      .catch(() => {});
+  }, []);
+
   // 1. Start Screening -> Create Session & Get Initial Criteria
   const handleStart = async (data) => {
     setIsLoading(true);

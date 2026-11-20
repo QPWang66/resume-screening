@@ -1,0 +1,20 @@
+*.bat text eol=crlf
+*.txt text eol=crlf
+
+# Left out of the share zip (make-share-zip.bat): developer-only files
+.gitattributes export-ignore
+.gitignore export-ignore
+make-share-zip.bat export-ignore
+docs export-ignore
+backend/tests export-ignore
+backend/test_llm.py export-ignore
+backend/requirements-dev.txt export-ignore
+backend/Dockerfile export-ignore
+backend/.dockerignore export-ignore
+frontend/Dockerfile export-ignore
+frontend/.dockerignore export-ignore
+frontend/nginx.conf export-ignore
+docker-compose.yml export-ignore
+start.sh export-ignore
+stop.sh export-ignore
+.env.example export-ignore

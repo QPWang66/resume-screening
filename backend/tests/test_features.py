@@ -120,5 +120,17 @@ def test_fake_llm_fixture(fake_llm):
 
 
 def test_api_name(client):
-    assert client.get("/").json()["message"] == "Welcome to Resume Screener API"
     assert client.app.title == "Resume Screener"
+
+
+def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
+    from app.services.llm import client as c
+    monkeypatch.setattr(c, "SAVED_CONFIG", tmp_path / "llm_settings.json")
+    monkeypatch.setattr(c.llm_client, "configure", lambda cfg: None)  # leave the shared client alone
+    r = client.post("/api/config/llm", json={"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "sk-ant-test"})
+    assert r.status_code == 200
+    assert "sk-ant-test" not in r.text
+    saved = c.load_saved_config()
+    assert (saved.provider, saved.model, saved.api_key) == ("anthropic", "claude-sonnet-5-5", "sk-ant-test")
+    c.SAVED_CONFIG.write_text("not json", encoding="utf-8")
+    assert c.load_saved_config() is None  # a broken file falls back to .env defaults

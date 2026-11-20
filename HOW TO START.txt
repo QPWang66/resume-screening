@@ -1,0 +1,25 @@
+Resume Screener - Resume Screener
+=============================================
+
+START
+  1. Unzip this folder somewhere, for example your Documents.
+  2. Double-click START.bat.
+     The first time takes a few minutes: it installs what Resume Screener needs
+     (including Python, if your computer doesn't have it).
+     If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+  3. Resume Screener opens in your browser. The first time, it asks for your Anthropic API key.
+     Paste it and click Save. It is saved on this computer only, so you only do this once.
+     No key yet? Create one at https://console.anthropic.com/ (Settings > API Keys).
+
+USE
+  Keep the black START.bat window open while you use Resume Screener.
+  Close that window to stop Resume Screener. Double-click START.bat to start it again.
+
+YOUR DATA
+  Your screenings, the resumes you upload and your API key are kept in the "data" folder,
+  on this computer only. Don't share that folder: it contains your API key and candidates'
+  personal data.
+  To change the API key or AI model later, click the model badge in the top-right corner.
+
+GETTING A NEW VERSION
+  Unzip the new version, then copy your old "data" folder into it to keep your history and key.

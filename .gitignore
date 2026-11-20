@@ -75,3 +75,6 @@ resumes/
 
 # Agent workflow scratch (plans ledger, review packages)
 .superpowers/
+
+# Share package (make-share-zip.bat)
+ResumeScreener.zip

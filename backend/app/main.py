@@ -1,4 +1,6 @@
+from pathlib import Path
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import create_db_and_tables
@@ -32,10 +34,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to Resume Screener API"}
-
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
@@ -44,3 +42,8 @@ def health_check():
 async def llm_status():
     from app.services.llm.client import llm_client
     return await llm_client.check_health()
+
+# Built UI (npm run build), so START.bat needs one server and no Node. Mounted last: API routes win.
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

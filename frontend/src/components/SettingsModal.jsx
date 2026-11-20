@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Check, AlertCircle, Loader2, Cloud, Server, KeyRound, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { API_BASE } from '../config';
+import { API_BASE, API_ROOT } from '../config';
 
 const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
 
@@ -83,6 +83,11 @@ export default function SettingsModal({ isOpen, onClose }) {
                 throw new Error(msg || 'Failed to save');
             }
             window.dispatchEvent(new Event('llm-config-changed'));
+            // Catch a mistyped key now rather than on the first screening
+            const status = await fetch(`${API_ROOT}/status/llm`).then(r => r.json()).catch(() => ({}));
+            if (status.status !== 'online') {
+                throw new Error(`Saved, but couldn't connect${status.error ? `: ${status.error}` : ''}. Check the API key.`);
+            }
             onClose();
         } catch (e) {
             setError(e.message);
@@ -119,7 +124,11 @@ export default function SettingsModal({ isOpen, onClose }) {
                         <div className="flex justify-between items-start mb-8">
                             <div>
                                 <h2 id="llm-settings-title" className="text-3xl text-secondary">Model Settings</h2>
-                                <p className="text-sm text-secondary-dim mt-1">Choose which LLM reads the resumes.</p>
+                                <p className="text-sm text-secondary-dim mt-1">
+                                    {!hasKey && config.provider === 'anthropic'
+                                        ? 'Paste your Anthropic API key to get started. It is saved on this computer only, so you only do this once.'
+                                        : 'Choose which LLM reads the resumes.'}
+                                </p>
                             </div>
                             <button onClick={onClose} aria-label="Close" className="p-2 -m-2 rounded-full hover:bg-background transition-colors">
                                 <X className="w-5 h-5" />

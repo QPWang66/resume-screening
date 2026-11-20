@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 from app.config import settings
@@ -9,12 +10,30 @@ logger = logging.getLogger(__name__)
 
 from app.schemas.config import LLMConfig, is_blocked_model
 
+# Settings saved from the app's Settings dialog, next to the database (data/ is never committed).
+# Plain text, like a .env file: it's a local single-user tool.
+SAVED_CONFIG = Path(settings.UPLOAD_DIR).parent / "llm_settings.json"
+
+
+def load_saved_config() -> LLMConfig | None:
+    try:
+        return LLMConfig.model_validate_json(SAVED_CONFIG.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except Exception as e:
+        logger.warning(f"Ignoring unreadable {SAVED_CONFIG.name}: {type(e).__name__}")
+        return None
+
+
+def save_config(config: LLMConfig) -> None:
+    SAVED_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    SAVED_CONFIG.write_text(config.model_dump_json(), encoding="utf-8")
+
 
 class LLMClient:
     def __init__(self):
-        # Initialize with validation through the configure method
-        # We construct a config object from settings
-        initial_config = LLMConfig(
+        # Settings saved in the app win over .env / environment defaults
+        initial_config = load_saved_config() or LLMConfig(
             provider=settings.LLM_PROVIDER,
             model=settings.LLM_MODEL,
             base_url=settings.LLM_BASE_URL,

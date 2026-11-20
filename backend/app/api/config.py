@@ -2,7 +2,7 @@ import copy
 from typing import List, Literal, Optional
 from fastapi import APIRouter, HTTPException
 from app.config import settings
-from app.services.llm.client import llm_client
+from app.services.llm.client import llm_client, save_config
 from app.schemas.config import LLMConfig
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -32,6 +32,7 @@ async def update_llm_config(config: LLMConfig):
     try:
         config.api_key = _key_for(config.provider, config.api_key)
         llm_client.configure(config)
+        save_config(config)  # remembered across restarts
         return llm_client.get_config()
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
