@@ -46,3 +46,31 @@ def test_api_returns_unverified(client, db, make_session):
     r = client.get(f"/api/screening/{sid}/candidate/{c.id}")
     assert r.status_code == 200
     assert r.json()["unverified_evidence"] == ["Led a team of 40 engineers"]
+
+
+RESUME = "Led migration of billing to AWS in 2021.\n\u2022 Reduced costs by 30 percent across teams\nManaged vendor contracts for the region"
+
+
+def test_ellipsis_quote_with_all_fragments_present():
+    for sep in ("...", "\u2026"):
+        q = f"Led migration of billing to AWS{sep}Reduced costs by 30 percent"
+        assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == []
+
+
+def test_ellipsis_quote_with_missing_fragment_is_flagged():
+    q = "Led migration of billing to AWS ... Built a Kubernetes platform"
+    assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == [q]
+
+
+def test_absence_statements_are_not_flagged():
+    for q in ("No explicit evidence of Kubernetes", "Not mentioned in the resume at all",
+              "None found for this criterion", "N/A for this requirement here",
+              "Kubernetes experience is not specified anywhere"):
+        assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == [], q
+
+
+def test_quote_across_bullet_glyph_is_not_flagged():
+    q = "Led migration of billing to AWS in 2021. Reduced costs by 30 percent"
+    assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == []
+    q2 = "\u25aa Managed vendor contracts for the region"
+    assert unverified_quotes(RESUME, {"a": {"evidence": [q2]}}) == []
