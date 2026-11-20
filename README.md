@@ -29,11 +29,11 @@
 | 🔁 **Re-rank on change** | Edit the criteria after a run and re-score the same pile without re-uploading. |
 | 🔌 **Bring your own model** | Use Anthropic Claude or any OpenAI-compatible endpoint (Ollama, LM Studio, vLLM). You can switch at runtime from the ⚙️ menu. |
 | 💸 **Cost-aware** | Prompt caching reuses the criteria across resumes on Claude, and token usage is tracked per session. Set the price variables to see a cost in dollars. |
-| 📊 **Pool summary** | After scoring, one short AI summary of the whole applicant pool: common strengths, common gaps and how many met the dealbreakers. |
+| 📊 **Pool summary** | After scoring, one short AI summary of the whole applicant pool: its overall shape, common gaps and standout candidates. |
 | 🔎 **AI evidence check** | Every quote the AI gives as evidence is checked against the resume text. Quotes that can't be found are flagged in the candidate view. |
 | 👯 **Duplicate detection** | Resumes with the same text in one screening are marked as duplicates of the first copy. |
 | ♻️ **Rescreen past applicants** | Tick "Also screen past applicants" to score resumes from earlier screenings against the new role. Duplicates are skipped. |
-| 🎤 **Interview questions** | Generate tailored interview questions for a candidate from their scores and concerns. |
+| 🎤 **Interview questions** | Generate five job-related interview questions for a candidate that probe their concerns and any unverified claims. |
 | 🖨️ **Shortlist report** | A printable one-page report of the shortlisted candidates with highlights, concerns and your notes. |
 | 🙈 **Blind screening** | Best effort: names, emails, phone numbers and links are removed before the AI reads a resume. See Known limitations. |
 | 🧾 **Audit stamp** | Each score records the model and criteria version that produced it. The CSV export has a "Scored By" column. |
