@@ -3,14 +3,33 @@ import { X, Check, ArrowLeft, Download, Award, AlertTriangle } from 'lucide-reac
 import { motion } from 'framer-motion';
 import DecisionButtons from './DecisionButtons';
 import { stripExt } from '../../format';
+import { API_BASE } from '../../config';
 
-export default function CandidateDetail({ candidate, onClose, onUpdate }) {
+export default function CandidateDetail({ candidate, sessionId, onClose, onUpdate }) {
     const [notes, setNotes] = useState(candidate?.notes || '');
+    const [questions, setQuestions] = useState(candidate?.interview_questions || null);
+    const [qLoading, setQLoading] = useState(false);
+    const [qError, setQError] = useState('');
 
     if (!candidate) return null;
 
     const saveNotes = () => {
         if (notes !== (candidate.notes || '')) onUpdate(candidate.id, { notes });
+    };
+
+    const suggestQuestions = async () => {
+        setQLoading(true);
+        setQError('');
+        try {
+            const res = await fetch(`${API_BASE}/screening/${sessionId}/candidate/${candidate.id}/interview-questions`, { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not generate questions. Try again.');
+            setQuestions(data.questions);
+        } catch (e) {
+            setQError(e.message || 'Could not generate questions. Try again.');
+        } finally {
+            setQLoading(false);
+        }
     };
 
     return (
@@ -129,6 +148,27 @@ export default function CandidateDetail({ candidate, onClose, onUpdate }) {
                                 className="w-full p-3 bg-white rounded-xl border-2 border-secondary/10 focus:border-primary focus:outline-none text-sm resize-y"
                             />
                             <p className="text-xs text-secondary/40">Saved when you click away. Included in the CSV export.</p>
+                        </div>
+                        <div className="bg-background p-6 rounded-2xl border-2 border-secondary/10 shadow-sharp-sm space-y-4">
+                            <h3 className="font-bold text-secondary font-mono text-sm uppercase tracking-wider border-b border-secondary/10 pb-2">Interview questions</h3>
+                            <button
+                                onClick={suggestQuestions}
+                                disabled={qLoading}
+                                className="px-4 py-2 bg-primary text-white rounded-xl text-sm font-bold disabled:opacity-50"
+                            >
+                                {qLoading ? 'Generating…' : questions?.length ? 'Regenerate' : 'Suggest interview questions'}
+                            </button>
+                            {qError && <p className="text-sm text-accent-red" role="alert">{qError}</p>}
+                            {questions?.length > 0 && (
+                                <ol className="list-decimal pl-5 space-y-3">
+                                    {questions.map((q, i) => (
+                                        <li key={i} className="text-sm">
+                                            <span className="font-bold text-secondary">{q.question}</span>
+                                            {q.why && <p className="text-secondary/60 mt-1">{q.why}</p>}
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
                         </div>
                         <div className="bg-background p-6 rounded-2xl border-2 border-secondary/10 shadow-sharp-sm">
                             <h3 className="font-bold text-secondary mb-6 font-mono text-sm uppercase tracking-wider border-b border-secondary/10 pb-2">Key Strengths</h3>

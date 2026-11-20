@@ -19,6 +19,7 @@ class CandidateBase(SQLModel):
     strengths_json: Optional[str] = None
     concerns_json: Optional[str] = None
     highlights_json: Optional[str] = None
+    interview_questions_json: Optional[str] = None
 
     # Reviewer workflow
     decision: Optional[str] = None  # shortlist, maybe, reject

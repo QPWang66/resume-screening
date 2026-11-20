@@ -71,6 +71,7 @@ class CandidateDetailResponse(CandidateResponse):
     decision: Optional[str] = None
     notes: Optional[str] = None
     unverified_evidence: List[str] = []
+    interview_questions: Optional[List[Dict[str, str]]] = None
     scored_model: Optional[str] = None
     scored_criteria_version: Optional[int] = None
 

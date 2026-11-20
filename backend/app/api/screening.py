@@ -16,6 +16,7 @@ from app.schemas.common import (
     CandidateResponse, CandidateDetailResponse, CandidateReviewUpdate
 )
 from app.services.llm.criteria import generate_criteria, refine_criteria
+from app.services.llm.interview import generate_interview_questions
 from app.services.dedupe import text_fingerprint
 from app.services.evidence import unverified_quotes
 from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
@@ -474,9 +475,51 @@ async def get_candidate_detail(
         decision=candidate.decision,
         notes=candidate.notes,
         unverified_evidence=unverified_quotes(candidate.original_text, category_scores),
+        interview_questions=json.loads(candidate.interview_questions_json) if candidate.interview_questions_json else None,
         scored_model=candidate.scored_model,
         scored_criteria_version=candidate.scored_criteria_version,
     )
+
+
+@router.post("/{session_id}/candidate/{candidate_id}/interview-questions", response_model=dict)
+async def suggest_interview_questions(
+    session_id: str,
+    candidate_id: str,
+    db: Session = Depends(get_session)
+):
+    candidate = db.get(Candidate, candidate_id)
+    if not candidate or candidate.session_id != session_id:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    if candidate.processed_at is None:
+        raise HTTPException(status_code=409, detail="Candidate has not been scored yet")
+    session = db.get(ScreeningSession, session_id)
+
+    category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
+    try:
+        questions, usage = await generate_interview_questions(
+            criteria=json.loads(session.criteria_json) if session.criteria_json else {},
+            concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else [],
+            category_scores=category_scores,
+            claims=unverified_quotes(candidate.original_text, category_scores),
+            resume_text=candidate.original_text,
+        )
+    except Exception:
+        logger.exception("Interview question generation failed")
+        raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
+
+    session.total_input_tokens = (session.total_input_tokens or 0) + usage.get("input_tokens", 0)
+    session.total_output_tokens = (session.total_output_tokens or 0) + usage.get("output_tokens", 0)
+    session.total_cache_creation_tokens = (session.total_cache_creation_tokens or 0) + usage.get("cache_creation_input_tokens", 0)
+    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.get("cache_read_input_tokens", 0)
+    if not questions:
+        db.add(session)
+        db.commit()
+        raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
+    candidate.interview_questions_json = json.dumps(questions)
+    db.add(candidate)
+    db.add(session)
+    db.commit()
+    return {"questions": questions}
 
 
 @router.patch("/{session_id}/candidate/{candidate_id}", response_model=dict)
