@@ -346,6 +346,15 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "skipped": True
             })
             
+    pricing = None
+    if settings.LLM_PRICE_INPUT_PER_MTOK is not None and settings.LLM_PRICE_OUTPUT_PER_MTOK is not None:
+        pricing = {
+            "input": settings.LLM_PRICE_INPUT_PER_MTOK,
+            "output": settings.LLM_PRICE_OUTPUT_PER_MTOK,
+            "cache_write": settings.LLM_PRICE_CACHE_WRITE_PER_MTOK,
+            "cache_read": settings.LLM_PRICE_CACHE_READ_PER_MTOK,
+        }
+
     return {
         "session": {
             "id": session.id,
@@ -358,7 +367,8 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
             "total_input_tokens": session.total_input_tokens or 0,
             "total_output_tokens": session.total_output_tokens or 0,
             "total_cache_creation_tokens": session.total_cache_creation_tokens or 0,
-            "total_cache_read_tokens": session.total_cache_read_tokens or 0
+            "total_cache_read_tokens": session.total_cache_read_tokens or 0,
+            "pricing": pricing,
         },
         "candidates": candidate_list,
         "insights": json.loads(session.insights_json) if session.insights_json else {}
@@ -390,6 +400,8 @@ async def get_candidate_detail(
         decision=candidate.decision,
         notes=candidate.notes,
         unverified_evidence=unverified_quotes(candidate.original_text, category_scores),
+        scored_model=candidate.scored_model,
+        scored_criteria_version=candidate.scored_criteria_version,
     )
 
 

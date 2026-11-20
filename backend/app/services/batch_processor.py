@@ -4,6 +4,7 @@ from app.config import settings
 from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
 from app.services.llm.scoring import score_resume
+from app.services.llm.client import llm_client
 import json
 import asyncio
 import logging
@@ -44,6 +45,10 @@ async def _process_session_async(session_id: str):
 
         candidates = db.query(Candidate).filter(Candidate.session_id == session_id).all()
         criteria_json = json.loads(session.criteria_json) if session.criteria_json else {}
+
+        # Stamp captured once so a mid-batch config change can't produce a mixed audit trail
+        scored_model = f"{llm_client.provider}:{llm_client.model}"
+        scored_criteria_version = session.criteria_version
 
         processed = 0
         qualified = 0
@@ -90,6 +95,8 @@ async def _process_session_async(session_id: str):
                     candidate.concerns_json = json.dumps(result.get("concerns"))
                     candidate.highlights_json = json.dumps(result.get("highlights"))
                     candidate.processed_at = datetime.now(timezone.utc)
+                    candidate.scored_model = scored_model
+                    candidate.scored_criteria_version = scored_criteria_version
                     processed += 1
                     if candidate.passed_dealbreakers:
                         qualified += 1

@@ -2,32 +2,36 @@ import React, { useState } from 'react';
 import { Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign } from 'lucide-react';
 import CandidateCard from './CandidateCard';
 
-// Pricing per 1M tokens (Anthropic Claude 3.5 Sonnet as default)
-const PRICING = {
-    input: 3.00,           // $3 per 1M input tokens
-    output: 15.00,         // $15 per 1M output tokens
-    cache_write: 3.75,     // $3.75 per 1M tokens (cache creation)
-    cache_read: 0.30,      // $0.30 per 1M tokens (cache read - 90% discount!)
-};
-
 function calculateCost(session) {
     const inputTokens = session.total_input_tokens || 0;
     const outputTokens = session.total_output_tokens || 0;
     const cacheCreationTokens = session.total_cache_creation_tokens || 0;
     const cacheReadTokens = session.total_cache_read_tokens || 0;
 
-    // Calculate actual cost
-    const inputCost = (inputTokens / 1_000_000) * PRICING.input;
-    const outputCost = (outputTokens / 1_000_000) * PRICING.output;
-    const cacheWriteCost = (cacheCreationTokens / 1_000_000) * PRICING.cache_write;
-    const cacheReadCost = (cacheReadTokens / 1_000_000) * PRICING.cache_read;
+    const pricing = session.pricing;
+    const tokens = {
+        input: inputTokens,
+        output: outputTokens,
+        cacheCreation: cacheCreationTokens,
+        cacheRead: cacheReadTokens,
+    };
+    if (!pricing) {
+        return { priced: false, totalTokens: inputTokens + outputTokens, savings: 0, tokens };
+    }
+
+    // Missing cache prices count as 0 cost for that bucket
+    const inputCost = (inputTokens / 1_000_000) * pricing.input;
+    const outputCost = (outputTokens / 1_000_000) * pricing.output;
+    const cacheWriteCost = (cacheCreationTokens / 1_000_000) * (pricing.cache_write ?? 0);
+    const cacheReadCost = (cacheReadTokens / 1_000_000) * (pricing.cache_read ?? 0);
 
     // What we would have paid without caching (cache reads would have been full input price)
-    const costWithoutCache = inputCost + outputCost + ((cacheReadTokens / 1_000_000) * PRICING.input);
+    const costWithoutCache = inputCost + outputCost + ((cacheReadTokens / 1_000_000) * pricing.input);
     const actualCost = inputCost + outputCost + cacheWriteCost + cacheReadCost;
-    const savings = costWithoutCache - actualCost;
+    const savings = pricing.cache_read != null ? costWithoutCache - actualCost : 0;
 
     return {
+        priced: true,
         total: actualCost,
         savings: savings > 0 ? savings : 0,
         breakdown: {
@@ -97,7 +101,7 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                         <div className="flex items-center gap-2 text-sm">
                             <DollarSign className="w-4 h-4 text-secondary/60" />
                             <span className="font-mono font-bold text-secondary">
-                                ${cost.total.toFixed(4)}
+                                {cost.priced ? `$${cost.total.toFixed(4)}` : `${cost.totalTokens.toLocaleString()} tokens`}
                             </span>
                             {hasCacheSavings && (
                                 <span className="text-xs text-accent-green flex items-center gap-1">

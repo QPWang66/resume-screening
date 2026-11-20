@@ -30,7 +30,7 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
     writer = csv.writer(csv_stream)
 
     # Header row
-    writer.writerow(["Rank", "Filename", "Score", "Status", "Decision", "Notes", "One Liner", "Rejection Reason"])
+    writer.writerow(["Rank", "Filename", "Score", "Status", "Decision", "Notes", "One Liner", "Rejection Reason", "Scored By"])
 
     rank = 1
     for candidate in candidates:
@@ -52,7 +52,8 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
             (candidate.decision or "").capitalize(),
             candidate.notes or "",
             candidate.one_liner or "",
-            candidate.rejection_reason or ""
+            candidate.rejection_reason or "",
+            f"{candidate.scored_model} · criteria v{candidate.scored_criteria_version}" if candidate.scored_model else "",
         ])
 
         if status != "Skipped":

@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "claude-sonnet-5-5"
     SCORING_CONCURRENCY: int = 5
 
+    # Optional model prices, USD per 1M tokens. Unset input/output -> UI shows token counts only.
+    LLM_PRICE_INPUT_PER_MTOK: Optional[float] = None
+    LLM_PRICE_OUTPUT_PER_MTOK: Optional[float] = None
+    LLM_PRICE_CACHE_WRITE_PER_MTOK: Optional[float] = None
+    LLM_PRICE_CACHE_READ_PER_MTOK: Optional[float] = None
+
     
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

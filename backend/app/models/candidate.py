@@ -31,5 +31,7 @@ class Candidate(CandidateBase, table=True):
     session_id: str = Field(foreign_key="screening_sessions.id")
     parsed_at: Optional[datetime] = None
     processed_at: Optional[datetime] = None
+    scored_model: Optional[str] = None  # "provider:model" that produced the score
+    scored_criteria_version: Optional[int] = None
     
     session: "ScreeningSession" = Relationship(back_populates="candidates")
