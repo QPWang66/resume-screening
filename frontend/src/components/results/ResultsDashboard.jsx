@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign } from 'lucide-react';
+import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign } from 'lucide-react';
 import CandidateCard from './CandidateCard';
+import { API_BASE } from '../../config';
 
 function calculateCost(session) {
     const inputTokens = session.total_input_tokens || 0;
@@ -135,6 +136,14 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                             </div>
                         )}
                     </div>
+
+                    <button
+                        onClick={() => window.open(`${API_BASE}/screening/${sessionId}/report`, '_blank')}
+                        className="py-2 px-6 text-sm font-medium rounded-xl bg-white text-secondary border-2 border-secondary transition-all duration-200 hover:-translate-y-1 hover:shadow-sharp flex items-center gap-2"
+                    >
+                        <FileText className="w-4 h-4" />
+                        <span>Shortlist report</span>
+                    </button>
 
                     <button
                         onClick={onExport}

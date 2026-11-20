@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import StreamingResponse, FileResponse, HTMLResponse
 from sqlmodel import Session, select
 import csv
 import io
@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import get_session
 from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
+from app.services.report import render_shortlist_html
 
 router = APIRouter(prefix="/screening", tags=["export"])
 
@@ -65,6 +66,16 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
     )
     response.headers["Content-Disposition"] = f"attachment; filename=screening_results_{session_id[:8]}.csv"
     return response
+
+
+@router.get("/{session_id}/report", response_class=HTMLResponse)
+async def shortlist_report(session_id: str, db: Session = Depends(get_session)):
+    """One-page printable shortlist for the hiring manager."""
+    session = db.get(ScreeningSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    candidates = db.exec(select(Candidate).where(Candidate.session_id == session_id)).all()
+    return HTMLResponse(render_shortlist_html(session, list(candidates)))
 
 
 @router.get("/{session_id}/resume/{candidate_id}")
