@@ -70,6 +70,7 @@ class CandidateDetailResponse(CandidateResponse):
     original_text: Optional[str] = None
     decision: Optional[str] = None
     notes: Optional[str] = None
+    unverified_evidence: List[str] = []
 
 class CandidateReviewUpdate(BaseModel):
     decision: Optional[Literal["shortlist", "maybe", "reject"]] = None

@@ -16,6 +16,7 @@ from app.schemas.common import (
     CandidateResponse, CandidateDetailResponse, CandidateReviewUpdate
 )
 from app.services.llm.criteria import generate_criteria, refine_criteria
+from app.services.evidence import unverified_quotes
 from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
 from app.services.batch_processor import process_session_background
 
@@ -372,7 +373,8 @@ async def get_candidate_detail(
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:
         raise HTTPException(status_code=404, detail="Candidate not found")
-        
+
+    category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
     return CandidateDetailResponse(
         id=candidate.id,
         filename=candidate.filename,
@@ -380,13 +382,14 @@ async def get_candidate_detail(
         passed_dealbreakers=candidate.passed_dealbreakers,
         one_liner=candidate.one_liner,
         rejection_reason=candidate.rejection_reason,
-        category_scores=json.loads(candidate.category_scores_json) if candidate.category_scores_json else None,
+        category_scores=category_scores,
         strengths=json.loads(candidate.strengths_json) if candidate.strengths_json else None,
         concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else None,
         highlights=json.loads(candidate.highlights_json) if candidate.highlights_json else None,
         original_text=candidate.original_text,
         decision=candidate.decision,
-        notes=candidate.notes
+        notes=candidate.notes,
+        unverified_evidence=unverified_quotes(candidate.original_text, category_scores),
     )
 
 

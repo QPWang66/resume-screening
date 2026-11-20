@@ -101,6 +101,14 @@ export default function CandidateDetail({ candidate, onClose, onUpdate }) {
                                     </div>
                                 ))}
                             </div>
+                            {candidate.unverified_evidence?.length > 0 && (
+                                <div className="bg-accent-yellow/20 border border-accent-yellow p-5 rounded-2xl space-y-2">
+                                    <p className="font-bold text-secondary text-sm">⚠ The AI quoted text that isn't in this resume. Check these points:</p>
+                                    <ul className="list-disc pl-5 space-y-1 text-sm text-secondary/80">
+                                        {candidate.unverified_evidence.map((q, i) => <li key={i}>"{q}"</li>)}
+                                    </ul>
+                                </div>
+                            )}
                         </div>
                     </div>
 
