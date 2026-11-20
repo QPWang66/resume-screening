@@ -61,7 +61,7 @@ echo   Setting up, one time only. This takes a few minutes...
 fc /b "backend\requirements.txt" "%VENV%\requirements.txt" >nul 2>&1
 if errorlevel 1 (
     echo   Installing components...
-    "%VENV%\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r backend\requirements.txt || goto :fail
+    "%VENV%\Scripts\python.exe" -m pip install -q --no-cache-dir --disable-pip-version-check -r backend\requirements.txt || goto :fail
     copy /y "backend\requirements.txt" "%VENV%\requirements.txt" >nul
 )
 

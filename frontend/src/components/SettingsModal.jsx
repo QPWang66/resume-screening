@@ -86,7 +86,10 @@ export default function SettingsModal({ isOpen, onClose }) {
             // Catch a mistyped key now rather than on the first screening
             const status = await fetch(`${API_ROOT}/status/llm`).then(r => r.json()).catch(() => ({}));
             if (status.status !== 'online') {
-                throw new Error(`Saved, but couldn't connect${status.error ? `: ${status.error}` : ''}. Check the API key.`);
+                const err = status.error || '';
+                throw new Error(/401|authentication|api.key/i.test(err)
+                    ? "That API key didn't work. Copy the whole key again from console.anthropic.com and paste it here."
+                    : "Saved, but couldn't reach the AI service. Check your internet connection, then try again.");
             }
             onClose();
         } catch (e) {
@@ -216,11 +219,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                                         </button>
                                     </div>
 
-                                    {modelsLoading ? (
-                                        <div className="h-48 rounded-xl bg-background/50 flex items-center justify-center">
-                                            <Loader2 className="w-5 h-5 animate-spin text-secondary-dim" />
-                                        </div>
-                                    ) : models.length > 0 ? (
+                                    {models.length > 0 ? (
                                         <div role="radiogroup" className="max-h-56 overflow-y-auto rounded-xl border-2 border-secondary/10 divide-y divide-secondary/5">
                                             {models.map(m => {
                                                 const active = config.model === m;
@@ -248,9 +247,9 @@ export default function SettingsModal({ isOpen, onClose }) {
                                                 placeholder={config.provider === 'anthropic' ? DEFAULT_ANTHROPIC_MODEL : 'llama3.2'}
                                                 className={inputClass}
                                             />
-                                            <p className="text-xs text-secondary-dim mt-2">
+                                            {(hasKey || config.api_key || config.provider === 'openai') && !modelsLoading && <p className="text-xs text-secondary-dim mt-2">
                                                 Couldn't list models. Check the {config.provider === 'anthropic' ? 'API key' : 'base URL'}, or type a model ID.
-                                            </p>
+                                            </p>}
                                         </>
                                     )}
                                     {models.length > 0 && config.model && !models.includes(config.model) && (

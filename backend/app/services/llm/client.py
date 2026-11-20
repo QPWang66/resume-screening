@@ -53,7 +53,7 @@ class LLMClient:
 
         if self.provider == "anthropic":
             if not self.api_key:
-                logger.warning("ANTHROPIC_API_KEY not set. LLM features will fail.")
+                logger.info("No Anthropic API key yet; the app asks for one on first run.")
             else:
                 self.client = AsyncAnthropic(api_key=self.api_key)
         

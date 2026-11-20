@@ -50,8 +50,8 @@ try:
         OCR_AVAILABLE = True
         logger.info("OCR dependencies loaded successfully")
     except Exception as e:
-        logger.warning(f"Tesseract not found or not working: {e}")
-        logger.warning("Install Tesseract OCR: https://github.com/UB-Mannheim/tesseract/wiki")
+        logger.info(f"Tesseract not found or not working: {e}")
+        logger.info("Install Tesseract OCR: https://github.com/UB-Mannheim/tesseract/wiki")
 
 except ImportError as e:
     logger.warning(f"OCR dependencies not installed: {e}. Run: pip install pdf2image pytesseract pillow")

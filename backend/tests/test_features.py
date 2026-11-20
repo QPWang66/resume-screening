@@ -134,3 +134,9 @@ def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
     assert (saved.provider, saved.model, saved.api_key) == ("anthropic", "claude-sonnet-5-5", "sk-ant-test")
     c.SAVED_CONFIG.write_text("not json", encoding="utf-8")
     assert c.load_saved_config() is None  # a broken file falls back to .env defaults
+
+
+def test_pasted_api_key_is_trimmed():
+    from app.schemas.config import LLMConfig
+    assert LLMConfig(provider="anthropic", model="m", api_key="  sk-ant-x\n").api_key == "sk-ant-x"
+    assert LLMConfig(provider="anthropic", model="m", api_key="   ").api_key is None
