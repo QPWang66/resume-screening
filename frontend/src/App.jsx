@@ -216,8 +216,9 @@ function App() {
       {/* Global Header */}
       <header className="fixed top-0 left-0 right-0 p-6 z-40 bg-background/80 backdrop-blur-sm border-b border-secondary/5 flex justify-between items-center">
         <button onClick={startNew} className="flex items-center gap-2" title="Start a new screening">
-          <div className="w-8 h-8 bg-secondary text-white flex items-center justify-center rounded-lg font-serif font-bold text-xl shadow-sharp-sm">R</div>
-          <span className="font-serif font-semibold text-lg tracking-tight">ResumeRank AI</span>
+          <div className="w-8 h-8 bg-secondary text-white flex items-center justify-center rounded-lg font-serif font-bold text-xl shadow-sharp-sm">d</div>
+          <span className="font-serif font-semibold text-lg tracking-tight">Resume Screener</span>
+          <span className="hidden sm:inline font-mono text-xs text-secondary/60">Resume Assessment &amp; Fit</span>
         </button>
 
         <div className="flex items-center gap-4">

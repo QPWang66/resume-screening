@@ -1,4 +1,4 @@
-# ResumeRank AI - Product Requirements Document v2
+# Resume Screener - Product Requirements Document v2
 
 ## 1. Product Philosophy
 

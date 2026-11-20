@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📄 ResumeRank AI
+# 📄 Resume Screener
 
 **Describe the role in plain English. Drop in a stack of PDFs. Get a ranked shortlist with reasons.**
 

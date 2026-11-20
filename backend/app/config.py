@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "ResumeRank AI"
+    PROJECT_NAME: str = "Resume Screener"
     VERSION: str = "2.0.0"
     API_PREFIX: str = "/api"
     

@@ -1,8 +1,8 @@
-# ResumeRank AI - Installation Guide
+# Resume Screener - Installation Guide
 
 ## For HR Users (Non-Technical)
 
-This guide will help you install and run ResumeRank AI on your computer in about 10 minutes.
+This guide will help you install and run Resume Screener on your computer in about 10 minutes.
 
 ---
 
@@ -28,12 +28,12 @@ Docker is a tool that runs our application. You only need to install it once.
 
 ---
 
-## Step 2: Start ResumeRank AI
+## Step 2: Start Resume Screener
 
 ### Windows:
 1. Make sure Docker Desktop is running (whale icon in taskbar)
 2. Double-click **`START.bat`**
-3. Wait for the message "ResumeRank AI is now running!"
+3. Wait for the message "Resume Screener is now running!"
 4. Your browser will open automatically to the app
 
 ### Mac/Linux:
@@ -68,7 +68,7 @@ Your data is saved automatically and will be there next time you start.
 
 ## LLM Setup (AI Brain)
 
-ResumeRank AI needs an AI model to analyze resumes. You have two options:
+Resume Screener needs an AI model to analyze resumes. You have two options:
 
 ### Option A: Use Ollama (Free, Local - Recommended for Privacy)
 
@@ -78,7 +78,7 @@ ResumeRank AI needs an AI model to analyze resumes. You have two options:
    ```
    ollama pull llama3.2
    ```
-4. Keep Ollama running when using ResumeRank AI
+4. Keep Ollama running when using Resume Screener
 
 **Note**: The app is pre-configured to use Ollama. Just make sure Ollama is running!
 
@@ -124,4 +124,4 @@ Contact your IT department or the person who set up this application for you.
 
 ---
 
-*ResumeRank AI - Making hiring smarter, one resume at a time.*
+*Resume Screener - Making hiring smarter, one resume at a time.*

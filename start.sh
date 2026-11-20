@@ -1,7 +1,7 @@
 #!/bin/bash
 
 echo "============================================"
-echo "        ResumeRank AI - Starting Up"
+echo "        Resume Screener - Starting Up"
 echo "============================================"
 echo ""
 
@@ -24,7 +24,7 @@ if [ ! -f ".env" ]; then
     echo ""
 fi
 
-echo "[INFO] Starting ResumeRank AI..."
+echo "[INFO] Starting Resume Screener..."
 echo "      This may take a few minutes on first run."
 echo ""
 
@@ -39,7 +39,7 @@ fi
 
 echo ""
 echo "============================================"
-echo "      ResumeRank AI is now running!"
+echo "      Resume Screener is now running!"
 echo "============================================"
 echo ""
 echo "Open your browser and go to:"

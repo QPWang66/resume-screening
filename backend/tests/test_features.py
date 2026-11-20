@@ -97,3 +97,8 @@ def test_fake_llm_fixture(fake_llm):
         assert False, "expected exhaustion"
     except AssertionError as e:
         assert "exhausted" in str(e)
+
+
+def test_api_name(client):
+    assert client.get("/").json()["message"] == "Welcome to Resume Screener API"
+    assert client.app.title == "Resume Screener"

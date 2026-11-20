@@ -34,7 +34,7 @@ app.add_middleware(
 
 @app.get("/")
 def read_root():
-    return {"message": "Welcome to ResumeRank AI API"}
+    return {"message": "Welcome to Resume Screener API"}
 
 @app.get("/health")
 def health_check():

@@ -1,8 +1,8 @@
 @echo off
-title ResumeRank AI
+title Resume Screener
 
 echo ============================================
-echo         ResumeRank AI - Starting Up
+echo         Resume Screener - Starting Up
 echo ============================================
 echo.
 
@@ -28,7 +28,7 @@ if not exist ".env" (
     echo.
 )
 
-echo [INFO] Starting ResumeRank AI...
+echo [INFO] Starting Resume Screener...
 echo      This may take a few minutes on first run.
 echo.
 
@@ -44,7 +44,7 @@ if errorlevel 1 (
 
 echo.
 echo ============================================
-echo       ResumeRank AI is now running!
+echo       Resume Screener is now running!
 echo ============================================
 echo.
 echo Open your browser and go to:
