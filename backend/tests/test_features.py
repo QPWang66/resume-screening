@@ -1,94 +1,80 @@
 """Sessions list, candidate review (decision/notes), .docx upload, delete, old-DB migration.
 
-Run from backend/:  python -m pytest tests   (or: python tests/test_features.py)
+Run from backend/:  python -m pytest tests -q
 """
-import io
 import os
 import sqlite3
-import sys
 import tempfile
 
-tmp = tempfile.mkdtemp()
-db_path = os.path.join(tmp, "test.db")
-os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
-os.environ["UPLOAD_DIR"] = os.path.join(tmp, "uploads")
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from sqlmodel import Session, SQLModel, create_engine, select
 
-# An old database: candidates table without the new decision/notes columns
-con = sqlite3.connect(db_path)
-con.execute("CREATE TABLE candidates (id VARCHAR PRIMARY KEY, session_id VARCHAR, filename VARCHAR)")
-con.commit()
-con.close()
-
-import docx  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from app.main import app  # noqa: E402
-from app.database import engine  # noqa: E402
-from app.models import ScreeningSession  # noqa: E402
-from sqlmodel import Session  # noqa: E402
+from app.models import Candidate, ScreeningSession
 
 
-def make_docx() -> bytes:
-    d = docx.Document()
-    d.add_paragraph("Jane Doe - Senior Data Analyst")
-    d.add_paragraph("Five years of SQL, Python and Power BI building dashboards for finance teams.")
-    t = d.add_table(rows=1, cols=2)
-    t.rows[0].cells[0].text = "Skills"
-    t.rows[0].cells[1].text = "Tableau"
-    buf = io.BytesIO()
-    d.save(buf)
-    return buf.getvalue()
+def test_legacy_schema_gets_new_columns(monkeypatch):
+    # An old database: candidates table without the new decision/notes columns
+    path = os.path.join(tempfile.mkdtemp(), "legacy.db")
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE candidates (id VARCHAR PRIMARY KEY, session_id VARCHAR, filename VARCHAR)")
+    con.commit()
+    con.close()
+
+    import app.database as database
+    fresh = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    monkeypatch.setattr(database, "engine", fresh)
+    database.create_db_and_tables()  # same startup logic, on the legacy DB
+
+    cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(candidates)")}
+    assert {"decision", "notes", "final_score"} <= cols, cols
+    fresh.dispose()
 
 
-def test_flow():
-    with TestClient(app) as client:  # runs startup -> create tables + add missing columns
-        cols = {r[1] for r in sqlite3.connect(db_path).execute("PRAGMA table_info(candidates)")}
-        assert {"decision", "notes", "final_score"} <= cols, cols
+def test_flow(client, db, make_session, make_docx):
+    sid = make_session(db, job_description="\n  Senior Data Analyst\nWe need SQL.", keep_count=5)
 
-        with Session(engine) as db:  # skip /start: it calls the LLM
-            s = ScreeningSession(job_description="\n  Senior Data Analyst\nWe need SQL.", keep_count=5)
-            db.add(s)
-            db.commit()
-            sid = s.id
+    docx_bytes = make_docx(
+        "Jane Doe - Senior Data Analyst\n"
+        "Five years of SQL, Python and Power BI building dashboards for finance teams.\n"
+        "Skills\tTableau"
+    )
+    r = client.post(f"/api/screening/{sid}/upload", files=[
+        ("files", ("jane.docx", docx_bytes, "application/octet-stream")),
+        ("files", ("evil.exe", b"MZ", "application/octet-stream")),
+        ("files", ("fake.docx", b"not a zip", "application/octet-stream")),
+    ])
+    body = r.json()
+    assert body["uploaded_count"] == 1, body
+    assert {f["filename"] for f in body["failed_files"]} == {"evil.exe", "fake.docx"}
 
-        r = client.post(f"/api/screening/{sid}/upload", files=[
-            ("files", ("jane.docx", make_docx(), "application/octet-stream")),
-            ("files", ("evil.exe", b"MZ", "application/octet-stream")),
-            ("files", ("fake.docx", b"not a zip", "application/octet-stream")),
-        ])
-        body = r.json()
-        assert body["uploaded_count"] == 1, body
-        assert {f["filename"] for f in body["failed_files"]} == {"evil.exe", "fake.docx"}
+    cid = client.get(f"/api/screening/{sid}/candidate/x")  # 404 path
+    assert cid.status_code == 404
 
-        cid = client.get(f"/api/screening/{sid}/candidate/x")  # 404 path
-        assert cid.status_code == 404
+    def mine():
+        return next(s for s in client.get("/api/screening/sessions").json() if s["id"] == sid)
 
-        sessions = client.get("/api/screening/sessions").json()
-        assert sessions[0]["title"] == "Senior Data Analyst"
+    assert mine()["title"] == "Senior Data Analyst"
 
-        with Session(engine) as db:
-            from app.models import Candidate
-            from sqlmodel import select
-            cand = db.exec(select(Candidate).where(Candidate.session_id == sid)).one()
-            assert "Tableau" in cand.original_text and "Power BI" in cand.original_text
-            cid = cand.id
+    db.expire_all()
+    cand = db.exec(select(Candidate).where(Candidate.session_id == sid)).one()
+    assert "Tableau" in cand.original_text and "Power BI" in cand.original_text
+    cid = cand.id
 
-        r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"decision": "shortlist", "notes": "Call Monday"})
-        assert r.json() == {"id": cid, "decision": "shortlist", "notes": "Call Monday"}
-        r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"notes": "Called"})  # decision untouched
-        assert r.json()["decision"] == "shortlist"
-        assert client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"decision": "hire"}).status_code == 422
-        assert client.get("/api/screening/sessions").json()[0]["shortlisted_count"] == 1
+    r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"decision": "shortlist", "notes": "Call Monday"})
+    assert r.json() == {"id": cid, "decision": "shortlist", "notes": "Call Monday"}
+    r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"notes": "Called"})  # decision untouched
+    assert r.json()["decision"] == "shortlist"
+    assert client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"decision": "hire"}).status_code == 422
+    assert mine()["shortlisted_count"] == 1
 
-        csv_text = client.get(f"/api/screening/{sid}/export").text
-        assert "Decision,Notes" in csv_text and "Shortlist,Called" in csv_text
+    csv_text = client.get(f"/api/screening/{sid}/export").text
+    assert "Decision,Notes" in csv_text and "Shortlist,Called" in csv_text
 
-        resume = client.get(f"/api/screening/{sid}/resume/{cid}")
-        assert resume.status_code == 200 and resume.content.startswith(b"PK")
+    resume = client.get(f"/api/screening/{sid}/resume/{cid}")
+    assert resume.status_code == 200 and resume.content.startswith(b"PK")
 
-        assert client.delete(f"/api/screening/{sid}").status_code == 200
-        assert client.get("/api/screening/sessions").json() == []
-        assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
+    assert client.delete(f"/api/screening/{sid}").status_code == 200
+    assert all(s["id"] != sid for s in client.get("/api/screening/sessions").json())
+    assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
 
 
 def test_titles():
@@ -99,7 +85,15 @@ def test_titles():
     assert T("anything", title="  QA Lead ") == "QA Lead"
 
 
-if __name__ == "__main__":
-    test_titles()
-    test_flow()
-    print("ok")
+def test_fake_llm_fixture(fake_llm):
+    import asyncio
+    from app.services.llm.client import llm_client
+    fake = fake_llm([{"a": 1}])
+    payload, usage = asyncio.run(llm_client.generate_json(system="s", user="u"))
+    assert payload == {"a": 1} and usage["input_tokens"] == 10
+    assert fake.calls == [{"system": "s", "user": "u"}]
+    try:
+        asyncio.run(llm_client.generate_json(system="s", user="u"))
+        assert False, "expected exhaustion"
+    except AssertionError as e:
+        assert "exhausted" in str(e)
