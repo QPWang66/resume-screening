@@ -126,8 +126,7 @@ class LLMClient:
                     # Use prompt caching - cache the system prompt
                     message = await self.client.messages.create(
                         model=target_model,
-                        max_tokens=4000,
-                        temperature=0,
+                        max_tokens=16000,
                         system=[
                             {
                                 "type": "text",
@@ -143,15 +142,17 @@ class LLMClient:
                     # Standard call without caching
                     message = await self.client.messages.create(
                         model=target_model,
-                        max_tokens=4000,
-                        temperature=0,
+                        max_tokens=16000,
                         system=system,
                         messages=[
                             {"role": "user", "content": user}
                         ]
                     )
 
-                content = message.content[0].text
+                # Current Claude models think by default, so the reply can start with a
+                # "thinking" block; only the text blocks hold the JSON. No temperature: current
+                # models reject non-default sampling values (400), and thinking uses max_tokens too.
+                content = "".join(b.text for b in message.content if getattr(b, "type", None) == "text")
                 usage = {
                     "input_tokens": message.usage.input_tokens,
                     "output_tokens": message.usage.output_tokens,
