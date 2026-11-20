@@ -11,11 +11,24 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.models import Candidate, ScreeningSession
 
 
-def test_legacy_schema_gets_new_columns(monkeypatch):
-    # An old database: candidates table without the new decision/notes columns
+def test_legacy_schema_gets_new_columns(client, monkeypatch):
+    # An old database: candidates table without the new decision/notes columns,
+    # screening_sessions without insights_json/blind_mode, holding one old row
     path = os.path.join(tempfile.mkdtemp(), "legacy.db")
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE candidates (id VARCHAR PRIMARY KEY, session_id VARCHAR, filename VARCHAR)")
+    con.execute(
+        "CREATE TABLE screening_sessions (id VARCHAR PRIMARY KEY, title VARCHAR, job_description VARCHAR NOT NULL,"
+        " keep_count INTEGER NOT NULL, hr_notes VARCHAR, criteria_human_readable VARCHAR, criteria_json VARCHAR,"
+        " criteria_version INTEGER NOT NULL, total_resumes INTEGER NOT NULL, processed_count INTEGER NOT NULL,"
+        " qualified_count INTEGER NOT NULL, total_input_tokens INTEGER NOT NULL, total_output_tokens INTEGER NOT NULL,"
+        " total_cache_creation_tokens INTEGER NOT NULL, total_cache_read_tokens INTEGER NOT NULL,"
+        " status VARCHAR NOT NULL, created_at DATETIME NOT NULL, criteria_locked_at DATETIME)"
+    )
+    con.execute(
+        "INSERT INTO screening_sessions VALUES ('legacy-1', 'Old role', 'JD', 5, NULL, NULL, NULL, 1, 0, 0, 0,"
+        " 0, 0, 0, 0, 'completed', '2025-01-01 00:00:00', NULL)"
+    )
     con.commit()
     con.close()
 
@@ -26,6 +39,13 @@ def test_legacy_schema_gets_new_columns(monkeypatch):
 
     cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(candidates)")}
     assert {"decision", "notes", "final_score"} <= cols, cols
+    session_cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(screening_sessions)")}
+    assert {"blind_mode", "insights_json"} <= session_cols, session_cols
+
+    # The API reads through database.engine, so it now serves the legacy DB
+    r = client.get("/api/screening/legacy-1")
+    assert r.status_code == 200, r.text
+    assert r.json()["blind_mode"] is False
     fresh.dispose()
 
 
