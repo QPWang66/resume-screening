@@ -189,9 +189,12 @@ class LLMClient:
             return json.loads(content.strip()), usage
 
         except json.JSONDecodeError as e:
-            logger.error(f"LLM JSON parse error ({self.provider}): {e}")
-            logger.error(f"Raw content: {content[:1000] if content else 'empty'}")
-            raise ValueError(f"Failed to parse LLM response as JSON: {e}")
+            # Never log the raw output: it can echo resume text (personal data)
+            logger.error(
+                f"LLM JSON parse error: {type(e).__name__} "
+                f"(provider={self.provider}, model={target_model}, raw_length={len(content) if content else 0})"
+            )
+            raise ValueError(f"Failed to parse LLM response as JSON: {type(e).__name__}")
         except Exception as e:
             logger.error(f"LLM Error ({self.provider}): {e}")
             raise e
