@@ -89,3 +89,10 @@ def fake_llm(monkeypatch):
         monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", fake.generate_json)
         return fake
     return _install
+
+
+@pytest.fixture(autouse=True)
+def _block_real_llm(monkeypatch):
+    async def _blocked(*a, **kw):
+        raise RuntimeError("Real LLM call in tests - patch generate_json or use fake_llm")
+    monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", _blocked)

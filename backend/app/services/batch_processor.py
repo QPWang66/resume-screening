@@ -146,7 +146,7 @@ async def _process_session_async(session_id: str):
                 session.total_cache_creation_tokens = total_cache_creation_tokens
                 session.total_cache_read_tokens = total_cache_read_tokens
             except Exception as e:
-                logger.error(f"Pool insights failed for session {session_id}: {type(e).__name__}: {e}")
+                logger.error(f"Pool insights failed for session {session_id}: {type(e).__name__}")
 
         session.status = "completed"
         db.add(session)

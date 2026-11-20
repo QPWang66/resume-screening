@@ -50,14 +50,20 @@ def test_insights_saved(client, db, make_session, monkeypatch, fake_llm):
     assert sess.total_input_tokens == 3 * 10 + 10  # insights usage included
 
 
-def test_insights_failure_is_non_fatal(client, db, make_session, monkeypatch, fake_llm):
+def test_insights_failure_is_non_fatal(client, db, make_session, monkeypatch, fake_llm, caplog):
     _patch_scoring(monkeypatch)
 
     def boom(system, user):
-        raise RuntimeError("llm down")
-    fake_llm(boom)
+        raise RuntimeError("llm down: RAW-MODEL-OUTPUT")
+    fake = fake_llm(boom)
     sid = _seed(db, make_session)
-    asyncio.run(batch_processor._process_session_async(sid))
+    with caplog.at_level("ERROR"):
+        asyncio.run(batch_processor._process_session_async(sid))
+
+    assert len(fake.calls) == 1
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "Pool insights failed" in logged and "RuntimeError" in logged
+    assert SECRET not in logged and "RAW-MODEL-OUTPUT" not in logged
 
     assert _session(sid).status == "completed"
     assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}
@@ -92,5 +98,13 @@ def test_no_scored_candidates_skips_insights(client, db, make_session, monkeypat
     fake = fake_llm(lambda s, u: dict(INSIGHTS))
     sid = _seed(db, make_session, 2)
     asyncio.run(batch_processor._process_session_async(sid))
-    assert fake.calls == []
+    assert len(fake.calls) == 0
     assert _session(sid).status == "completed"
+
+
+def test_batch_without_insights_patch_still_completes(client, db, make_session, monkeypatch):
+    _patch_scoring(monkeypatch)  # insights hits the suite-wide LLM guard and fails harmlessly
+    sid = _seed(db, make_session)
+    asyncio.run(batch_processor._process_session_async(sid))
+    assert _session(sid).status == "completed"
+    assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}
