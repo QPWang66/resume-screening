@@ -215,6 +215,62 @@ async def upload_resumes(
         "warnings": warnings
     }
 
+@router.post("/{session_id}/import-past")
+async def import_past_applicants(session_id: str, db: Session = Depends(get_session)):
+    """Copy applicants (text + file) from other sessions into this one, skipping duplicate text."""
+    session = db.get(ScreeningSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    target_dir = os.path.join(settings.UPLOAD_DIR, session_id)
+    seen = set(db.exec(
+        select(Candidate.text_hash).where(Candidate.session_id == session_id, Candidate.text_hash.is_not(None))
+    ).all())
+    sources = db.exec(
+        select(Candidate)
+        .where(Candidate.session_id != session_id, Candidate.original_text.is_not(None))
+        .order_by(Candidate.parsed_at)
+    ).all()
+
+    imported = skipped = 0
+    for src in sources:
+        if not (src.original_text or "").strip():
+            continue
+        text_hash = text_fingerprint(src.original_text)  # legacy rows have no stored hash
+        if not text_hash:
+            continue
+        if text_hash in seen:
+            skipped += 1
+            continue
+        seen.add(text_hash)
+
+        new = Candidate(
+            session_id=session_id,
+            filename=src.filename,
+            original_text=src.original_text,
+            extraction_warning=src.extraction_warning,
+            text_hash=text_hash,
+            imported_from_session=src.session_id,
+            parsed_at=datetime.now(timezone.utc),
+        )
+        src_path = os.path.join(settings.UPLOAD_DIR, src.session_id, src.stored_filename or src.filename)
+        if os.path.isfile(src_path):
+            ext = os.path.splitext(src.filename)[1].lower()
+            os.makedirs(target_dir, exist_ok=True)
+            try:
+                shutil.copyfile(src_path, os.path.join(target_dir, f"{new.id}{ext}"))
+                new.stored_filename = f"{new.id}{ext}"
+            except OSError:
+                logger.warning("Could not copy resume file for imported candidate %s", new.id)
+        db.add(new)
+        imported += 1
+
+    session.total_resumes += imported
+    db.add(session)
+    db.commit()
+    return {"imported": imported, "skipped_duplicates": skipped}
+
+
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)
 async def refine_session_criteria(
     session_id: str,
@@ -347,6 +403,7 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "decision": c.decision,
                 "notes": c.notes,
                 "duplicate_of": c.duplicate_of,
+                "imported_from_session": c.imported_from_session,
             })
         elif c.extraction_warning:  # Failed to extract - show in results with warning
             skipped_count += 1
@@ -360,6 +417,7 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "extraction_warning": c.extraction_warning,
                 "skipped": True,
                 "duplicate_of": c.duplicate_of,
+                "imported_from_session": c.imported_from_session,
             })
             
     pricing = None

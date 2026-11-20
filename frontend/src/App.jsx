@@ -63,7 +63,12 @@ function App() {
       });
 
       // Upload files now
-      await uploadFiles(session.id, data.files);
+      if (data.files.length > 0) await uploadFiles(session.id, data.files);
+
+      if (data.includePast) {
+        const r = await fetch(`${API_Base}/screening/${session.id}/import-past`, { method: 'POST' });
+        if (!r.ok) alert("Could not add applicants from past screenings. You can continue with the resumes already uploaded.");
+      }
 
       setStep('criteria');
     } catch (e) {

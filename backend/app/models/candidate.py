@@ -35,6 +35,7 @@ class Candidate(CandidateBase, table=True):
     scored_criteria_version: Optional[int] = None
     stored_filename: Optional[str] = None  # name on disk (candidate id + ext); None on legacy rows
     text_hash: Optional[str] = None
+    imported_from_session: Optional[str] = None  # source session when pulled in from a past screening
     duplicate_of: Optional[str] = None  # id of an earlier candidate in the session with the same text
     
     session: "ScreeningSession" = Relationship(back_populates="candidates")

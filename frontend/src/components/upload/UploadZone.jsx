@@ -9,6 +9,7 @@ export default function UploadZone({ onStart }) {
     const [keepCount, setKeepCount] = useState(10);
     const [notes, setNotes] = useState('');
     const [isDragging, setIsDragging] = useState(false);
+    const [includePast, setIncludePast] = useState(false);
     const fileInputRef = useRef(null);
 
     const handleDragOver = (e) => {
@@ -43,14 +44,15 @@ export default function UploadZone({ onStart }) {
 
     const handleSubmit = () => {
         if (!jobDescription.trim()) return alert("Please enter a job description");
-        if (files.length === 0) return alert("Please upload at least one resume");
+        if (files.length === 0 && !includePast) return alert("Please upload at least one resume");
 
         onStart({
             title: title.trim(),
             jobDescription,
             keepCount,
             notes,
-            files
+            files,
+            includePast
         });
     };
 
@@ -194,6 +196,15 @@ export default function UploadZone({ onStart }) {
                             </div>
                         )}
                     </div>
+                    <label className="flex items-center gap-3 text-sm text-secondary cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={includePast}
+                            onChange={(e) => setIncludePast(e.target.checked)}
+                            className="w-4 h-4 accent-primary"
+                        />
+                        Also screen applicants from past screenings
+                    </label>
                 </div>
             </div>
 
@@ -201,7 +212,7 @@ export default function UploadZone({ onStart }) {
                 <button
                     onClick={handleSubmit}
                     className="btn-accent group text-lg px-12 py-5 rounded-2xl shadow-sharp-lg hover:shadow-sharp hover:-translate-y-1 transition-all disabled:opacity-50 disabled:pointer-events-none"
-                    disabled={!jobDescription || files.length === 0}
+                    disabled={!jobDescription || (files.length === 0 && !includePast)}
                 >
                     <span className="font-serif italic mr-2">Start</span>
                     <span className="font-bold tracking-wide">ANALYSIS</span>
