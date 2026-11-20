@@ -21,7 +21,7 @@ from app.services.redact import redact_pii
 from app.services.dedupe import text_fingerprint
 from app.services.evidence import unverified_quotes
 from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
-from app.services.batch_processor import process_session_background
+from app.services.batch_processor import process_session_background, clear_scoring_failed
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
@@ -363,10 +363,15 @@ async def process_resumes(
             c.concerns_json = None
             c.highlights_json = None
             c.processed_at = None
+            c.interview_questions_json = None
+            c.scored_model = None
+            c.scored_criteria_version = None
+            clear_scoring_failed(c)
             db.add(c)
         # Reset session counters but keep token usage (cumulative)
         session.processed_count = 0
         session.qualified_count = 0
+        session.insights_json = None
 
     session.status = "processing"
     session.criteria_locked_at = datetime.now(timezone.utc)

@@ -67,3 +67,82 @@ def test_one_failure_does_not_stop_batch(client, db, make_session, monkeypatch):
     assert sess.processed_count == 5
     assert sess.status == "completed"
     assert cands["resume-2"].processed_at is None
+
+
+FAIL_WARNING = "AI scoring failed. Re-run screening to retry."
+
+
+def test_failed_scoring_is_visible_in_results(client, db, make_session, monkeypatch):
+    async def fake(text, criteria):
+        if text == "resume-2":
+            raise RuntimeError("boom")
+        return dict(RESULT), dict(USAGE)
+
+    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    sid = _seed(db, make_session, 3)
+
+    asyncio.run(batch_processor._process_session_async(sid))
+
+    sess, cands = _load(sid)
+    assert sess.processed_count == 2
+    assert cands["resume-2"].extraction_warning == FAIL_WARNING
+    res = client.get(f"/api/screening/{sid}/results").json()
+    failed = [c for c in res["candidates"] if c["id"] == cands["resume-2"].id]
+    assert len(failed) == 1
+    assert failed[0]["skipped"] is True
+    assert failed[0]["extraction_warning"] == FAIL_WARNING
+    assert res["session"]["skipped_count"] == 1
+
+
+def test_reprocess_clears_stale_ai_output(client, db, make_session, monkeypatch):
+    from app.api import screening as screening_api
+    monkeypatch.setattr(screening_api, "process_session_background", lambda sid: None)
+
+    async def fake(text, criteria):
+        return dict(RESULT), dict(USAGE)
+
+    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    sid = _seed(db, make_session, 3)
+    asyncio.run(batch_processor._process_session_async(sid))
+
+    with Session(engine) as s:
+        sess = s.get(ScreeningSession, sid)
+        sess.insights_json = '{"summary": "old"}'
+        sess.status = "criteria_updated"
+        s.add(sess)
+        cands = s.query(Candidate).filter(Candidate.session_id == sid).all()
+        for c in cands:
+            c.interview_questions_json = '["q"]'
+            c.decision = "shortlist"
+            c.notes = "keep me"
+            assert c.scored_model and c.scored_criteria_version is not None
+        cands[0].extraction_warning = FAIL_WARNING
+        cands[1].extraction_warning = "OCR used"
+        failed_id, ocr_id = cands[0].id, cands[1].id
+        s.add_all(cands)
+        s.commit()
+
+    r = client.post(f"/api/screening/{sid}/process")
+    assert r.status_code == 200, r.text
+
+    with Session(engine) as s:
+        sess = s.get(ScreeningSession, sid)
+        assert sess.insights_json is None
+        for c in s.query(Candidate).filter(Candidate.session_id == sid).all():
+            assert c.interview_questions_json is None
+            assert c.scored_model is None
+            assert c.scored_criteria_version is None
+            assert c.decision == "shortlist"
+            assert c.notes == "keep me"
+        assert s.get(Candidate, failed_id).extraction_warning is None
+        assert s.get(Candidate, ocr_id).extraction_warning == "OCR used"
+
+
+def test_scoring_failure_keeps_real_extraction_warning():
+    c = Candidate(session_id="x", filename="a.pdf", extraction_warning="OCR used")
+    batch_processor.mark_scoring_failed(c)
+    assert c.extraction_warning == f"OCR used {FAIL_WARNING}"
+    batch_processor.mark_scoring_failed(c)  # idempotent
+    assert c.extraction_warning == f"OCR used {FAIL_WARNING}"
+    batch_processor.clear_scoring_failed(c)
+    assert c.extraction_warning == "OCR used"

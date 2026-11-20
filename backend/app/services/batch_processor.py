@@ -14,6 +14,25 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
+SCORING_FAILED_WARNING = "AI scoring failed. Re-run screening to retry."
+
+
+def mark_scoring_failed(candidate) -> None:
+    """Keep a real extraction warning (OCR etc.) and add the scoring failure after it."""
+    existing = candidate.extraction_warning
+    if existing and SCORING_FAILED_WARNING not in existing:
+        candidate.extraction_warning = f"{existing} {SCORING_FAILED_WARNING}"
+    else:
+        candidate.extraction_warning = existing or SCORING_FAILED_WARNING
+
+
+def clear_scoring_failed(candidate) -> None:
+    """Remove only the scoring-failure warning; other extraction warnings stay."""
+    existing = candidate.extraction_warning
+    if existing and SCORING_FAILED_WARNING in existing:
+        rest = existing.replace(SCORING_FAILED_WARNING, "").strip()
+        candidate.extraction_warning = rest or None
+
 
 def process_session_background(session_id: str):
     """
@@ -107,7 +126,11 @@ async def _process_session_async(session_id: str):
                     if candidate.passed_dealbreakers:
                         qualified += 1
                 except Exception as e:
-                    logger.error(f"Failed to save result for candidate {candidate_id}: {e}")
+                    logger.error(f"Failed to save result for candidate {candidate_id}: {type(e).__name__}")
+                    candidate.processed_at = None
+                    mark_scoring_failed(candidate)
+            else:
+                mark_scoring_failed(candidate)
 
             # Accumulate token usage (including cache stats)
             total_input_tokens += usage.get("input_tokens", 0)
