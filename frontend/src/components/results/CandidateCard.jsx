@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, X, FileText, ChevronRight, Star, AlertTriangle, ExternalLink } from 'lucide-react';
+import { Check, X, FileText, ChevronRight, Star, AlertTriangle, ExternalLink, Copy } from 'lucide-react';
 import { API_BASE } from '../../config';
 import DecisionButtons from './DecisionButtons';
 import { stripExt } from '../../format';
@@ -53,6 +53,11 @@ export default function CandidateCard({ candidate, rank, onClick, onDecide, sess
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-accent-yellow/10 text-accent-yellow uppercase tracking-wider">
                             <AlertTriangle className="w-3 h-3" /> Skipped
                         </span>
+                        {candidate.duplicate_of && (
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-accent-yellow/10 text-accent-yellow uppercase tracking-wider" title="Same text as an earlier resume in this session">
+                                <Copy className="w-3 h-3" /> Possible duplicate
+                            </span>
+                        )}
                     </div>
                 </div>
             </div>
@@ -119,6 +124,11 @@ export default function CandidateCard({ candidate, rank, onClick, onDecide, sess
                     {score > 85 && (
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-accent-yellow/10 text-accent-yellow uppercase tracking-wider">
                             <Star className="w-3 h-3" /> Top Pick
+                        </span>
+                    )}
+                    {candidate.duplicate_of && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-accent-yellow/10 text-accent-yellow uppercase tracking-wider" title="Same text as an earlier resume in this session">
+                            <Copy className="w-3 h-3" /> Possible duplicate
                         </span>
                     )}
                     <button

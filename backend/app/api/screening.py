@@ -16,6 +16,7 @@ from app.schemas.common import (
     CandidateResponse, CandidateDetailResponse, CandidateReviewUpdate
 )
 from app.services.llm.criteria import generate_criteria, refine_criteria
+from app.services.dedupe import text_fingerprint
 from app.services.evidence import unverified_quotes
 from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
 from app.services.batch_processor import process_session_background
@@ -156,6 +157,14 @@ async def upload_resumes(
     uploaded_count = 0
     failed_files = []
     warnings = []
+    # fingerprint -> id of the first candidate seen with it (earlier uploads + this request)
+    seen_hashes = {}
+    for h, cid in db.exec(
+        select(Candidate.text_hash, Candidate.id)
+        .where(Candidate.session_id == session_id, Candidate.text_hash.is_not(None))
+        .order_by(Candidate.parsed_at)
+    ).all():
+        seen_hashes.setdefault(h, cid)
 
     for file in files:
         # Strip any directory parts so "../../x" can't escape the upload dir
@@ -172,17 +181,22 @@ async def upload_resumes(
             if ext == ".docx" and not content.startswith(b"PK"):
                 raise ValueError("Not a valid Word document")
 
-            with open(os.path.join(upload_dir, filename), "wb") as buffer:
-                buffer.write(content)
-
             text, warning = extract_text_from_pdf(content) if ext == ".pdf" else extract_text_from_docx(content)
+            text_hash = text_fingerprint(text)
             candidate = Candidate(
                 session_id=session_id,
                 filename=filename,
                 original_text=text,
+                text_hash=text_hash,
+                duplicate_of=seen_hashes.get(text_hash) if text_hash else None,
                 extraction_warning=warning,
                 parsed_at=datetime.now(timezone.utc),
             )
+            candidate.stored_filename = f"{candidate.id}{ext}"
+            with open(os.path.join(upload_dir, candidate.stored_filename), "wb") as buffer:
+                buffer.write(content)
+            if text_hash:
+                seen_hashes.setdefault(text_hash, candidate.id)
             if warning:
                 warnings.append({"filename": filename, "warning": warning})
 
@@ -331,7 +345,8 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "rejection_reason": c.rejection_reason,
                 "extraction_warning": c.extraction_warning,
                 "decision": c.decision,
-                "notes": c.notes
+                "notes": c.notes,
+                "duplicate_of": c.duplicate_of,
             })
         elif c.extraction_warning:  # Failed to extract - show in results with warning
             skipped_count += 1
@@ -343,7 +358,8 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "one_liner": None,
                 "rejection_reason": None,
                 "extraction_warning": c.extraction_warning,
-                "skipped": True
+                "skipped": True,
+                "duplicate_of": c.duplicate_of,
             })
             
     pricing = None

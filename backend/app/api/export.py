@@ -79,7 +79,7 @@ async def get_resume_pdf(
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     # Get the file path
-    file_path = os.path.join(settings.UPLOAD_DIR, session_id, candidate.filename)
+    file_path = os.path.join(settings.UPLOAD_DIR, session_id, candidate.stored_filename or candidate.filename)
 
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Resume file not found")

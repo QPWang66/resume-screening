@@ -33,5 +33,8 @@ class Candidate(CandidateBase, table=True):
     processed_at: Optional[datetime] = None
     scored_model: Optional[str] = None  # "provider:model" that produced the score
     scored_criteria_version: Optional[int] = None
+    stored_filename: Optional[str] = None  # name on disk (candidate id + ext); None on legacy rows
+    text_hash: Optional[str] = None
+    duplicate_of: Optional[str] = None  # id of an earlier candidate in the session with the same text
     
     session: "ScreeningSession" = Relationship(back_populates="candidates")
