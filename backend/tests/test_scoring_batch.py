@@ -160,3 +160,21 @@ def test_scoring_failure_keeps_real_extraction_warning():
     assert c.extraction_warning == f"OCR used {FAIL_WARNING}"
     batch_processor.clear_scoring_failed(c)
     assert c.extraction_warning == "OCR used"
+
+
+def test_successful_score_clears_stale_failure_warning(client, db, make_session, monkeypatch):
+    async def fake(text, criteria):
+        return dict(RESULT), dict(USAGE)
+
+    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    sid = _seed(db, make_session, 2)
+    for c in db.query(Candidate).filter(Candidate.session_id == sid).all():
+        c.extraction_warning = FAIL_WARNING
+        db.add(c)
+    db.commit()
+
+    asyncio.run(batch_processor._process_session_async(sid))
+
+    _, cands = _load(sid)
+    assert all(c.processed_at is not None for c in cands.values())
+    assert all(c.extraction_warning is None for c in cands.values())

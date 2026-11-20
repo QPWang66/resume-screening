@@ -130,6 +130,7 @@ async def _process_session_async(session_id: str):
                     candidate.processed_at = datetime.now(timezone.utc)
                     candidate.scored_model = scored_model
                     candidate.scored_criteria_version = scored_criteria_version
+                    clear_scoring_failed(candidate)
                     processed += 1
                     if candidate.passed_dealbreakers:
                         qualified += 1

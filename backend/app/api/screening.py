@@ -266,6 +266,7 @@ async def import_past_applicants(session_id: str, db: Session = Depends(get_sess
                 new.stored_filename = f"{new.id}{ext}"
             except OSError:
                 logger.warning("Could not copy resume file for imported candidate %s", new.id)
+        clear_scoring_failed(new)  # a source's failed score says nothing about this session
         db.add(new)
         imported += 1
 

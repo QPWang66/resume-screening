@@ -43,3 +43,19 @@ def test_import_past_applicants(client, db, make_session, make_docx):
 
 def test_import_past_unknown_session(client):
     assert client.post("/api/screening/nope/import-past").status_code == 404
+
+
+def test_import_past_drops_scoring_failure_warning(client, db, make_session):
+    from app.services.batch_processor import SCORING_FAILED_WARNING
+    for old in db.exec(select(Candidate)).all():
+        db.delete(old)
+    db.commit()
+    src, dst = make_session(db), make_session(db)
+    db.add(Candidate(session_id=src, filename="a.pdf", original_text=LONG,
+                     extraction_warning=f"OCR used {SCORING_FAILED_WARNING}"))
+    db.commit()
+
+    assert client.post(f"/api/screening/{dst}/import-past").json()["imported"] == 1
+    db.expire_all()
+    new = db.exec(select(Candidate).where(Candidate.session_id == dst)).one()
+    assert new.extraction_warning == "OCR used"
