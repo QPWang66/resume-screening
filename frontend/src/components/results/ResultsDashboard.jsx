@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign, EyeOff } from 'lucide-react';
+import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign, Hash, EyeOff } from 'lucide-react';
 import CandidateCard from './CandidateCard';
 import { API_BASE } from '../../config';
 
@@ -17,7 +17,7 @@ function calculateCost(session) {
         cacheRead: cacheReadTokens,
     };
     if (!pricing) {
-        return { priced: false, totalTokens: inputTokens + outputTokens, savings: 0, tokens };
+        return { priced: false, totalTokens: inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens, savings: 0, tokens };
     }
 
     // Missing cache prices count as 0 cost for that bucket
@@ -107,7 +107,9 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                         onClick={() => setShowCostDetails(!showCostDetails)}
                     >
                         <div className="flex items-center gap-2 text-sm">
-                            <DollarSign className="w-4 h-4 text-secondary/60" />
+                            {cost.priced
+                                ? <DollarSign className="w-4 h-4 text-secondary/60" />
+                                : <Hash className="w-4 h-4 text-secondary/60" />}
                             <span className="font-mono font-bold text-secondary">
                                 {cost.priced ? `$${cost.total.toFixed(4)}` : `${cost.totalTokens.toLocaleString()} tokens`}
                             </span>

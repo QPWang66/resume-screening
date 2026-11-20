@@ -216,7 +216,7 @@ export default function UploadZone({ onStart }) {
                         />
                         <span>
                             Blind screening
-                            <span className="block text-xs text-secondary/60">Removes names, contact details and links before the AI reads resumes</span>
+                            <span className="block text-xs text-secondary/60">Removes names, emails, phone numbers and links before the AI reads resumes</span>
                             <span className="block text-xs text-secondary/40">Best effort: check the original resume if anything looks off.</span>
                         </span>
                     </label>
