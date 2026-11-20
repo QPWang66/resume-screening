@@ -28,7 +28,15 @@
 | 🏆 **Ranked results** | A dashboard, a one-line summary per candidate, a detail view and CSV export. |
 | 🔁 **Re-rank on change** | Edit the criteria after a run and re-score the same pile without re-uploading. |
 | 🔌 **Bring your own model** | Use Anthropic Claude or any OpenAI-compatible endpoint (Ollama, LM Studio, vLLM). You can switch at runtime from the ⚙️ menu. |
-| 💸 **Cost-aware** | Prompt caching reuses the criteria across resumes on Claude, and token usage is tracked per session. |
+| 💸 **Cost-aware** | Prompt caching reuses the criteria across resumes on Claude, and token usage is tracked per session. Set the price variables to see a cost in dollars. |
+| 📊 **Pool summary** | After scoring, one short AI summary of the whole applicant pool: common strengths, common gaps and how many met the dealbreakers. |
+| 🔎 **AI evidence check** | Every quote the AI gives as evidence is checked against the resume text. Quotes that can't be found are flagged in the candidate view. |
+| 👯 **Duplicate detection** | Resumes with the same text in one screening are marked as duplicates of the first copy. |
+| ♻️ **Rescreen past applicants** | Tick "Also screen past applicants" to score resumes from earlier screenings against the new role. Duplicates are skipped. |
+| 🎤 **Interview questions** | Generate tailored interview questions for a candidate from their scores and concerns. |
+| 🖨️ **Shortlist report** | A printable one-page report of the shortlisted candidates with highlights, concerns and your notes. |
+| 🙈 **Blind screening** | Best effort: names, emails, phone numbers and links are removed before the AI reads a resume. See Known limitations. |
+| 🧾 **Audit stamp** | Each score records the model and criteria version that produced it. The CSV export has a "Scored By" column. |
 
 ## 🏗️ How it works
 
@@ -75,6 +83,8 @@ npm install
 npm run dev
 ```
 
+**Development:** `pip install -r backend/requirements-dev.txt` then `cd backend && python -m pytest tests -q`.
+
 **Optional OCR for scanned PDFs:** `brew install poppler tesseract` / `choco install poppler tesseract`. It's already included in the Docker image.
 
 ## ⚙️ Configuration
@@ -90,6 +100,11 @@ All settings are environment variables (`.env`). The LLM settings can also be ch
 | `DATABASE_URL` | `sqlite:///../data/resume_screener.db` | |
 | `UPLOAD_DIR` | `../data/uploads` | |
 | `MAX_UPLOAD_MB` | `20` | Per-file limit |
+| `SCORING_CONCURRENCY` | `5` | How many resumes are scored at the same time |
+| `LLM_PRICE_INPUT_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
+| `LLM_PRICE_OUTPUT_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
+| `LLM_PRICE_CACHE_WRITE_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
+| `LLM_PRICE_CACHE_READ_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
 
 ## 📁 Project layout
 
@@ -117,10 +132,19 @@ Resumes are personal data. Handle them that way.
 
 > ⚠️ AI scores are a triage aid, not a hiring decision. A human should review every shortlist.
 
+## ⚠️ Known limitations
+
+- **Blind screening is best effort.** It removes names, emails, phone numbers and links. Addresses and postal codes aren't removed. Check the original resume if anything looks off.
+- **"Also screen past applicants" imports from all past screenings.** Choosing which screenings to import from is planned.
+- **Imported copies stay after their original screening is deleted.** When erasing a person's data, delete the screenings their resume was imported into too.
+
 ## 🗺️ Roadmap
 
-- [x] Feature tests: `cd backend && python tests/test_features.py` (needs `httpx`)
+- [x] Feature tests: `cd backend && python -m pytest tests -q` (needs `backend/requirements-dev.txt`)
 - [ ] Tests for the scoring parser
-- [ ] Concurrent scoring for large batches
+- [x] Concurrent scoring for large batches
+- [x] Pool summary, evidence check, duplicate detection and past-applicant rescreening
+- [x] Interview questions, shortlist report, blind screening and audit stamp
+- [ ] Choose which past screenings to import applicants from
 - [ ] Persist LLM settings across restarts
 - [ ] Auth for multi-user deployment
