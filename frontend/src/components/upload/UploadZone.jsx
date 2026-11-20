@@ -140,9 +140,9 @@ export default function UploadZone({ onStart }) {
                 </div>
 
                 {/* Right Column: Upload */}
-                <div className="lg:col-span-5 space-y-6">
+                <div className="lg:col-span-5 flex flex-col gap-6">
                     <div
-                        className={`card-brutal p-8 h-full flex flex-col relative transition-all cursor-pointer group ${isDragging ? 'bg-primary/5 border-primary scale-[1.02]' : 'hover:border-secondary-dim'
+                        className={`card-brutal p-8 flex-1 flex flex-col relative transition-all cursor-pointer group ${isDragging ? 'bg-primary/5 border-primary scale-[1.02]' : 'hover:border-secondary-dim'
                             }`}
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
