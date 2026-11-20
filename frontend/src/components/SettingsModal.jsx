@@ -263,7 +263,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                                     </button>
                                     <button
                                         onClick={handleSave}
-                                        disabled={isSaving || !config.model}
+                                        disabled={isSaving || !config.model || (config.provider === 'anthropic' && !hasKey && !config.api_key.trim())}
                                         className="btn-accent px-6 py-3 text-sm gap-2 disabled:opacity-50 disabled:pointer-events-none"
                                     >
                                         {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
