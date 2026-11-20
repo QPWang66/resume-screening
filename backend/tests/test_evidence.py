@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from app.models.candidate import Candidate
@@ -74,3 +75,15 @@ def test_quote_across_bullet_glyph_is_not_flagged():
     assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == []
     q2 = "\u25aa Managed vendor contracts for the region"
     assert unverified_quotes(RESUME, {"a": {"evidence": [q2]}}) == []
+
+
+@pytest.mark.parametrize("quote,resume", [
+    ("two-tower neural network, utilizing", "Built a two-tower neural network , utilizing embeddings"),
+    ("training speed by 120%", "Improved training speed by 120 % on GPUs"),
+    ("Long Short-Term Memory", "Used Long Short-T erm Memory models"),
+    ("React-based front end, FastAPI backend, and", "A React-based front end, F astAPIbackend, and a DB"),
+    ("Courses: Machine Learning", "Courses : Machine Learning, Statistics"),
+    ("integrating multi-modal data sources", "Worked on integrating\nmulti-modal data sources daily"),
+])
+def test_pdf_spacing_artefacts_are_not_flagged(quote, resume):
+    assert unverified_quotes(resume, {"a": {"evidence": [quote]}}) == []

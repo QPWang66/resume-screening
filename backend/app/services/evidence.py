@@ -26,12 +26,18 @@ def _states_absence(needle: str) -> bool:
     return needle.startswith(_ABSENCE_PREFIXES) or any(p in needle for p in _ABSENCE_PHRASES)
 
 
+def _squash(text: str) -> str:
+    """PDF extraction adds/drops spaces anywhere, so compare with all whitespace removed."""
+    return re.sub(r"\s+", "", text)
+
+
 def _is_verified(quote: str, haystack: str) -> bool:
+    """haystack must already be whitespace-squashed (see unverified_quotes)."""
     if _states_absence(_normalise(quote)):
         return True
     for fragment in _ELLIPSIS.split(quote):
         needle = _normalise(fragment)
-        if len(needle) >= _MIN_LEN and needle not in haystack:
+        if len(needle) >= _MIN_LEN and _squash(needle) not in haystack:
             return False
     return True
 
@@ -39,7 +45,7 @@ def _is_verified(quote: str, haystack: str) -> bool:
 def unverified_quotes(resume_text, category_scores) -> list[str]:
     if not resume_text or not isinstance(category_scores, dict):
         return []
-    haystack = _normalise(resume_text)
+    haystack = _squash(_normalise(resume_text))
     flagged: list[str] = []
     for entry in category_scores.values():
         if not isinstance(entry, dict):
