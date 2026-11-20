@@ -148,6 +148,27 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
 
             {/* Main Content */}
             <div className="space-y-8">
+                {/* Pool summary */}
+                {results.insights?.summary && (
+                    <div className="bg-white rounded-xl border border-secondary/20 p-5 shadow-sm space-y-3">
+                        <h3 className="text-sm font-bold uppercase tracking-wide text-secondary/60">Pool summary</h3>
+                        <p className="text-secondary">{results.insights.summary}</p>
+                        {results.insights.common_gaps?.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold text-secondary/60">Common gaps:</span>
+                                {results.insights.common_gaps.map((gap, i) => (
+                                    <span key={i} className="px-2 py-0.5 rounded-full text-xs bg-secondary/10 text-secondary">{gap}</span>
+                                ))}
+                            </div>
+                        )}
+                        {results.insights.standouts?.length > 0 && (
+                            <ul className="list-disc pl-5 text-sm text-secondary/80 space-y-1">
+                                {results.insights.standouts.map((s, i) => <li key={i}>{s}</li>)}
+                            </ul>
+                        )}
+                    </div>
+                )}
+
                 {/* Filter Bar */}
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="bg-white rounded-full border border-secondary/20 p-1 flex items-center shadow-sm flex-wrap">

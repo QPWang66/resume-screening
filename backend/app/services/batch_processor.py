@@ -4,6 +4,7 @@ from app.config import settings
 from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
 from app.services.llm.scoring import score_resume
+from app.services.llm.insights import generate_pool_insights
 from app.services.llm.client import llm_client
 import json
 import asyncio
@@ -119,6 +120,33 @@ async def _process_session_async(session_id: str):
             db.add(session)
             db.add(candidate)
             db.commit()  # Commit per result so frontend sees progress
+
+        # Pool insights: one extra call; failure must never fail the batch
+        scored = [c for c in candidates if c.processed_at is not None]
+        if scored:
+            try:
+                pool = [
+                    {
+                        "score": c.final_score,
+                        "passed_dealbreakers": c.passed_dealbreakers,
+                        "one_liner": c.one_liner,
+                        "concerns": json.loads(c.concerns_json) if c.concerns_json else [],
+                    }
+                    for c in scored
+                ]
+                insights, usage = await generate_pool_insights(criteria_json, pool)
+                if insights.get("summary"):
+                    session.insights_json = json.dumps(insights)
+                total_input_tokens += usage.get("input_tokens", 0)
+                total_output_tokens += usage.get("output_tokens", 0)
+                total_cache_creation_tokens += usage.get("cache_creation_input_tokens", 0)
+                total_cache_read_tokens += usage.get("cache_read_input_tokens", 0)
+                session.total_input_tokens = total_input_tokens
+                session.total_output_tokens = total_output_tokens
+                session.total_cache_creation_tokens = total_cache_creation_tokens
+                session.total_cache_read_tokens = total_cache_read_tokens
+            except Exception as e:
+                logger.error(f"Pool insights failed for session {session_id}: {type(e).__name__}: {e}")
 
         session.status = "completed"
         db.add(session)

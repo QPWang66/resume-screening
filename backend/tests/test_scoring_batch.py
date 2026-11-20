@@ -1,6 +1,8 @@
 import asyncio
 import time
 
+import pytest
+
 from sqlmodel import Session
 
 from app.database import engine
@@ -10,9 +12,18 @@ from app.services import batch_processor
 
 USAGE = {"input_tokens": 10, "output_tokens": 5,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+USAGE_ZERO = dict.fromkeys(USAGE, 0)
 RESULT = {"passed_dealbreakers": True, "rejection_reason": None, "final_score": 80,
           "one_liner": "ok", "category_scores": {}, "strengths": [], "concerns": [],
           "highlights": []}
+
+
+@pytest.fixture(autouse=True)
+def _no_real_insights(monkeypatch):
+    # These tests are about scoring; keep the insights call off the real LLM
+    async def fake_insights(criteria, candidates):
+        return {"summary": "", "common_gaps": [], "standouts": []}, dict(USAGE_ZERO)
+    monkeypatch.setattr(batch_processor, "generate_pool_insights", fake_insights)
 
 
 def _seed(db, make_session, n):
