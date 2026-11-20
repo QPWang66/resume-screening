@@ -17,6 +17,7 @@ from app.schemas.common import (
 )
 from app.services.llm.criteria import generate_criteria, refine_criteria
 from app.services.llm.interview import generate_interview_questions
+from app.services.redact import redact_pii
 from app.services.dedupe import text_fingerprint
 from app.services.evidence import unverified_quotes
 from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
@@ -70,6 +71,7 @@ async def get_screening_session(session_id: str, db: Session = Depends(get_sessi
         "id": session.id,
         "title": _session_title(session),
         "status": session.status,
+        "blind_mode": bool(session.blind_mode),
         "criteria_human_readable": session.criteria_human_readable,
         "criteria_json": json.loads(session.criteria_json) if session.criteria_json else None,
     }
@@ -100,7 +102,8 @@ async def start_screening(
         title=request.title,
         job_description=request.job_description,
         keep_count=request.keep_count,
-        hr_notes=request.hr_notes
+        hr_notes=request.hr_notes,
+        blind_mode=request.blind_mode,
     )
 
     # Generate initial criteria
@@ -439,6 +442,7 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
             "qualified_count": session.qualified_count,
             "skipped_count": skipped_count,
             "status": session.status,
+            "blind_mode": bool(session.blind_mode),
             "total_input_tokens": session.total_input_tokens or 0,
             "total_output_tokens": session.total_output_tokens or 0,
             "total_cache_creation_tokens": session.total_cache_creation_tokens or 0,
@@ -495,13 +499,14 @@ async def suggest_interview_questions(
     session = db.get(ScreeningSession, session_id)
 
     category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
+    resume_text = redact_pii(candidate.original_text) if session.blind_mode else candidate.original_text
     try:
         questions, usage = await generate_interview_questions(
             criteria=json.loads(session.criteria_json) if session.criteria_json else {},
             concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else [],
             category_scores=category_scores,
-            claims=unverified_quotes(candidate.original_text, category_scores),
-            resume_text=candidate.original_text,
+            claims=unverified_quotes(resume_text, category_scores),
+            resume_text=resume_text,
         )
     except Exception:
         logger.exception("Interview question generation failed")

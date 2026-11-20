@@ -25,6 +25,7 @@ class SessionCreate(BaseModel):
     job_description: str
     keep_count: int
     hr_notes: Optional[str] = None
+    blind_mode: bool = False
 
 class SessionResponse(BaseModel):
     id: str

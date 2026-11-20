@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign } from 'lucide-react';
+import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign, EyeOff } from 'lucide-react';
 import CandidateCard from './CandidateCard';
 import { API_BASE } from '../../config';
 
@@ -80,7 +80,14 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b-2 border-secondary/10 pb-8">
                 <div>
-                    <p className="font-mono text-sm text-secondary/50 uppercase tracking-widest mb-2">{session.title || 'Screening Complete'}</p>
+                    <p className="font-mono text-sm text-secondary/50 uppercase tracking-widest mb-2 flex items-center gap-2">
+                        {session.title || 'Screening Complete'}
+                        {session.blind_mode && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-secondary/20 text-xs normal-case tracking-normal">
+                                <EyeOff className="w-3 h-3" /> Blind
+                            </span>
+                        )}
+                    </p>
                     <h1 className="text-5xl font-display font-semibold text-secondary">
                         Found <span className="text-primary">{session.qualified_count}</span> <br />
                         Matches

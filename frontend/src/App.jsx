@@ -38,7 +38,8 @@ function App() {
           title: data.title || null,
           job_description: data.jobDescription,
           keep_count: data.keepCount,
-          hr_notes: data.notes
+          hr_notes: data.notes,
+          blind_mode: !!data.blindMode
         })
       });
 

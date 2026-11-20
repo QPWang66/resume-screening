@@ -28,6 +28,7 @@ class ScreeningSessionBase(SQLModel):
 
     status: str = "draft" # draft, criteria_locked, processing, completed
     insights_json: Optional[str] = None
+    blind_mode: bool = False
 
 class ScreeningSession(ScreeningSessionBase, table=True):
     __tablename__ = "screening_sessions"

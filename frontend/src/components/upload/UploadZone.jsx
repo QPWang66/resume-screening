@@ -10,6 +10,7 @@ export default function UploadZone({ onStart }) {
     const [notes, setNotes] = useState('');
     const [isDragging, setIsDragging] = useState(false);
     const [includePast, setIncludePast] = useState(false);
+    const [blindMode, setBlindMode] = useState(false);
     const fileInputRef = useRef(null);
 
     const handleDragOver = (e) => {
@@ -52,7 +53,8 @@ export default function UploadZone({ onStart }) {
             keepCount,
             notes,
             files,
-            includePast
+            includePast,
+            blindMode
         });
     };
 
@@ -204,6 +206,18 @@ export default function UploadZone({ onStart }) {
                             className="w-4 h-4 accent-primary"
                         />
                         Also screen applicants from past screenings
+                    </label>
+                    <label className="flex items-start gap-3 text-sm text-secondary cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={blindMode}
+                            onChange={(e) => setBlindMode(e.target.checked)}
+                            className="w-4 h-4 mt-0.5 accent-primary"
+                        />
+                        <span>
+                            Blind screening
+                            <span className="block text-xs text-secondary/60">Removes names, contact details and links before the AI reads resumes</span>
+                        </span>
                     </label>
                 </div>
             </div>

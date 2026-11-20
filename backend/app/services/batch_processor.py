@@ -6,6 +6,7 @@ from app.models.candidate import Candidate
 from app.services.llm.scoring import score_resume
 from app.services.llm.insights import generate_pool_insights
 from app.services.llm.client import llm_client
+from app.services.redact import redact_pii
 import json
 import asyncio
 import logging
@@ -78,7 +79,11 @@ async def _process_session_async(session_id: str):
                     return candidate_id, None, empty_usage
 
         by_id = {c.id: c for c in candidates}
-        tasks = [score_one(c.id, c.original_text) for c in candidates if c.original_text]
+        blind = bool(session.blind_mode)
+        tasks = [
+            score_one(c.id, redact_pii(c.original_text) if blind else c.original_text)
+            for c in candidates if c.original_text
+        ]
 
         # All ORM mutation and commits happen here, in a single consumer loop.
         for fut in asyncio.as_completed(tasks):
