@@ -75,5 +75,7 @@ def redact_pii(text: str) -> str:
     text = _URL.sub("[LINK]", text)
     text = _PHONE_RUN.sub(_phone_sub, text)
     for w in name_words:
-        text = re.sub(rf"(?<![^\W_]){re.escape(w)}(?![^\W_])", "[NAME]", text, flags=re.IGNORECASE)
+        forms = {w, w.upper()} | ({w.capitalize()} if w.isupper() else set())
+        alt = "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+        text = re.sub(rf"(?<![^\W_])(?:{alt})(?![^\W_])", "[NAME]", text)
     return text

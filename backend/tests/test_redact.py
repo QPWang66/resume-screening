@@ -1,4 +1,7 @@
 import asyncio
+import json
+
+import pytest
 
 from app.models.candidate import Candidate
 from app.services import batch_processor
@@ -52,9 +55,6 @@ def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
     assert "jane.doe@x.com" in cand.original_text
 
 
-import json
-import pytest
-
 
 @pytest.mark.parametrize("text,gone", [
     ("JANE DOE\nToronto, ON | jane@x.com", ["JANE", "DOE", "jane"]),
@@ -99,3 +99,9 @@ def test_blind_detail_evidence_uses_redacted_text(client, db, make_session):
     db.commit()
     r = client.get(f"/api/screening/{sid}/candidate/{c.id}").json()
     assert r["unverified_evidence"] == []
+
+
+def test_lowercase_prose_survives_common_word_names():
+    assert "I will deliver" in redact_pii("Will Smith\nI will deliver")
+    assert "professional with grace" in redact_pii("Grace Young\nYoung professional with grace")
+    assert "Jane" not in redact_pii("JANE DOE\nJane led the team")
