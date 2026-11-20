@@ -4,15 +4,17 @@ import CriteriaChat from './components/criteria/CriteriaChat';
 import ProgressTracker from './components/processing/ProgressTracker';
 import ResultsDashboard from './components/results/ResultsDashboard';
 import CandidateDetail from './components/results/CandidateDetail';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 
 
 import ModelStatus from './components/ModelStatus';
 import SettingsModal from './components/SettingsModal';
+import RecentSessions from './components/RecentSessions';
+import { API_BASE } from './config';
 
-const API_Base = 'http://localhost:8000/api';
+const API_Base = API_BASE;
 
 function App() {
   const [step, setStep] = useState('upload'); // upload, criteria, processing, results
@@ -33,6 +35,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          title: data.title || null,
           job_description: data.jobDescription,
           keep_count: data.keepCount,
           hr_notes: data.notes
@@ -74,10 +77,65 @@ function App() {
   const uploadFiles = async (sid, files) => {
     const formData = new FormData();
     files.forEach(f => formData.append('files', f));
-    await fetch(`${API_Base}/screening/${sid}/upload`, {
+    const res = await fetch(`${API_Base}/screening/${sid}/upload`, {
       method: 'POST',
       body: formData
     });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `Upload failed: ${res.status}`);
+    if (body.failed_files?.length) {
+      alert(`${body.failed_files.length} file(s) were not added:\n` +
+        body.failed_files.map(f => `• ${f.filename}: ${f.error}`).join('\n'));
+    }
+  };
+
+  // Reopen a past screening at the step it was left on
+  const openSession = async (sid) => {
+    try {
+      const res = await fetch(`${API_Base}/screening/${sid}`);
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      const s = await res.json();
+      setSessionId(s.id);
+      setSessionData(s);
+      setCriteria({ human_readable: s.criteria_human_readable, structured: s.criteria_json });
+      setSelectedCandidate(null);
+      if (['completed', 'criteria_updated', 'processing', 'failed'].includes(s.status)) {
+        const r = await fetch(`${API_Base}/screening/${sid}/results`);
+        setResults(await r.json());
+        setStep(s.status === 'processing' ? 'processing' : 'results');
+      } else {
+        setResults(null);
+        setStep('criteria');
+      }
+    } catch (e) {
+      alert("Could not open that screening: " + e.message);
+    }
+  };
+
+  const startNew = () => {
+    setStep('upload');
+    setSessionId(null);
+    setSessionData(null);
+    setCriteria(null);
+    setResults(null);
+    setSelectedCandidate(null);
+  };
+
+  // Shortlist / maybe / reject and notes; patch = { decision } and/or { notes }
+  const handleUpdateCandidate = async (cid, patch) => {
+    const res = await fetch(`${API_Base}/screening/${sessionId}/candidate/${cid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    if (!res.ok) {
+      alert("Could not save. Please try again.");
+      return;
+    }
+    const saved = await res.json();
+    const apply = c => (c.id === cid ? { ...c, decision: saved.decision, notes: saved.notes } : c);
+    setResults(prev => prev && { ...prev, candidates: prev.candidates.map(apply) });
+    setSelectedCandidate(prev => prev && apply(prev));
   };
 
   // 2. Refine Criteria
@@ -123,7 +181,7 @@ function App() {
         setResults(data); // data has session and candidates
         setSessionData(data.session);
 
-        if (data.session.status === 'completed') {
+        if (['completed', 'failed'].includes(data.session.status)) {
           clearInterval(interval);
         }
       }, 1000);
@@ -157,17 +215,20 @@ function App() {
 
       {/* Global Header */}
       <header className="fixed top-0 left-0 right-0 p-6 z-40 bg-background/80 backdrop-blur-sm border-b border-secondary/5 flex justify-between items-center">
-        <div className="flex items-center gap-2">
+        <button onClick={startNew} className="flex items-center gap-2" title="Start a new screening">
           <div className="w-8 h-8 bg-secondary text-white flex items-center justify-center rounded-lg font-serif font-bold text-xl shadow-sharp-sm">R</div>
           <span className="font-serif font-semibold text-lg tracking-tight">ResumeRank AI</span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-4">
           <ModelStatus onOpenSettings={() => setIsSettingsOpen(true)} />
           {step !== 'upload' && (
-            <div className="text-xs font-mono bg-white border border-secondary/20 px-3 py-1 rounded-full text-secondary/60">
-              SESSION_ID: {sessionId?.slice(0, 8)}
-            </div>
+            <button
+              onClick={startNew}
+              className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider bg-white border border-secondary/20 px-3 py-1.5 rounded-full text-secondary hover:border-secondary transition-colors"
+            >
+              <Plus className="w-3 h-3" /> New screening
+            </button>
           )}
         </div>
       </header>
@@ -182,7 +243,12 @@ function App() {
             exit={{ opacity: 0, y: -20, filter: 'blur(10px)' }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
           >
-            {step === 'upload' && <UploadZone onStart={handleStart} />}
+            {step === 'upload' && (
+              <>
+                <UploadZone onStart={handleStart} />
+                <RecentSessions onOpen={openSession} />
+              </>
+            )}
 
             {step === 'criteria' && (
               <CriteriaChat
@@ -205,6 +271,7 @@ function App() {
                 results={results}
                 onExport={handleExport}
                 onSelectCandidate={handleSelectCandidate}
+                onUpdateCandidate={handleUpdateCandidate}
                 sessionId={sessionId}
               />
             )}
@@ -216,7 +283,10 @@ function App() {
       <AnimatePresence>
         {selectedCandidate && (
           <CandidateDetail
+            key={selectedCandidate.id}
             candidate={selectedCandidate}
+            sessionId={sessionId}
+            onUpdate={handleUpdateCandidate}
             onClose={() => setSelectedCandidate(null)}
           />
         )}

@@ -1,9 +1,13 @@
 import React from 'react';
 import { Check, X, FileText, ChevronRight, Star, AlertTriangle, ExternalLink } from 'lucide-react';
+import { API_BASE } from '../../config';
+import DecisionButtons from './DecisionButtons';
+import { stripExt } from '../../format';
 
-const API_Base = 'http://localhost:8000/api';
+const API_Base = API_BASE;
 
-export default function CandidateCard({ candidate, rank, onClick, sessionId }) {
+export default function CandidateCard({ candidate, rank, onClick, onDecide, sessionId }) {
+    const isWord = /\.docx$/i.test(candidate.filename);
     const isQualified = candidate.passed_dealbreakers;
     const isSkipped = candidate.skipped;
     const score = candidate.final_score || 0;
@@ -26,11 +30,11 @@ export default function CandidateCard({ candidate, rank, onClick, sessionId }) {
                         </div>
                         <div>
                             <h3 className="font-serif font-bold text-lg text-secondary line-clamp-1">
-                                {candidate.filename.replace('.pdf', '')}
+                                {stripExt(candidate.filename)}
                             </h3>
                             <div className="flex items-center gap-2 text-xs font-mono text-secondary/50">
                                 <FileText className="w-3 h-3" />
-                                <span>PDF_DOCUMENT</span>
+                                <span>{isWord ? 'WORD_DOCUMENT' : 'PDF_DOCUMENT'}</span>
                             </div>
                         </div>
                     </div>
@@ -72,12 +76,12 @@ export default function CandidateCard({ candidate, rank, onClick, sessionId }) {
                         #{rank}
                     </div>
                     <div className="min-w-0 flex-1">
-                        <h3 className="font-serif font-bold text-lg text-secondary truncate group-hover:text-primary transition-colors" title={candidate.filename.replace('.pdf', '')}>
-                            {candidate.filename.replace('.pdf', '')}
+                        <h3 className="font-serif font-bold text-lg text-secondary truncate group-hover:text-primary transition-colors" title={stripExt(candidate.filename)}>
+                            {stripExt(candidate.filename)}
                         </h3>
                         <div className="flex items-center gap-2 text-xs font-mono text-secondary/50">
                             <FileText className="w-3 h-3" />
-                            <span>PDF_DOCUMENT</span>
+                            <span>{isWord ? 'WORD_DOCUMENT' : 'PDF_DOCUMENT'}</span>
                         </div>
                     </div>
                 </div>
@@ -120,10 +124,17 @@ export default function CandidateCard({ candidate, rank, onClick, sessionId }) {
                     <button
                         onClick={handleViewPdf}
                         className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-bold bg-secondary/5 text-secondary/60 hover:bg-secondary/10 hover:text-secondary transition-colors uppercase tracking-wider"
-                        title="View PDF"
+                        title="Open the original file"
                     >
-                        <ExternalLink className="w-3 h-3" /> View PDF
+                        <ExternalLink className="w-3 h-3" /> {isWord ? 'Download' : 'View PDF'}
                     </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <DecisionButtons value={candidate.decision} onChange={onDecide} />
+                    {candidate.notes && (
+                        <span className="text-xs text-secondary/40 truncate" title={candidate.notes}>📝 {candidate.notes}</span>
+                    )}
                 </div>
             </div>
 

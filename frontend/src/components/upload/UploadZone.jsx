@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UploadZone({ onStart }) {
     const [files, setFiles] = useState([]);
+    const [title, setTitle] = useState('');
     const [jobDescription, setJobDescription] = useState('');
     const [keepCount, setKeepCount] = useState(10);
     const [notes, setNotes] = useState('');
@@ -29,9 +30,9 @@ export default function UploadZone({ onStart }) {
     };
 
     const handleFiles = (newFiles) => {
-        const validFiles = newFiles.filter(f => f.type === 'application/pdf');
+        const validFiles = newFiles.filter(f => /\.(pdf|docx)$/i.test(f.name));
         if (validFiles.length !== newFiles.length) {
-            alert("Only PDF files are supported currently.");
+            alert("Only PDF and Word (.docx) files are supported. Older .doc files: save as .docx or PDF first.");
         }
         setFiles(prev => [...prev, ...validFiles]);
     };
@@ -45,6 +46,7 @@ export default function UploadZone({ onStart }) {
         if (files.length === 0) return alert("Please upload at least one resume");
 
         onStart({
+            title: title.trim(),
             jobDescription,
             keepCount,
             notes,
@@ -78,6 +80,19 @@ export default function UploadZone({ onStart }) {
                                 <Briefcase className="w-5 h-5" />
                             </div>
                             <h2 className="text-2xl font-serif text-secondary">The Role</h2>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="role-title" className="text-xs font-mono text-secondary/60 uppercase tracking-wider">Role Title <span className="normal-case opacity-60">(optional)</span></label>
+                            <input
+                                id="role-title"
+                                type="text"
+                                maxLength={120}
+                                className="w-full p-4 bg-background/50 rounded-xl border-2 border-transparent focus:border-primary focus:bg-white focus:outline-none transition-all text-sm"
+                                placeholder="e.g. Data Analyst Intern, Summer 2027"
+                                value={title}
+                                onChange={(e) => setTitle(e.target.value)}
+                            />
                         </div>
 
                         <div className="space-y-1">
@@ -133,7 +148,7 @@ export default function UploadZone({ onStart }) {
                         <input
                             type="file"
                             multiple
-                            accept=".pdf"
+                            accept=".pdf,.docx"
                             className="hidden"
                             ref={fileInputRef}
                             onChange={(e) => e.target.files && handleFiles(Array.from(e.target.files))}
@@ -145,7 +160,7 @@ export default function UploadZone({ onStart }) {
                             </div>
                             <div className="text-center space-y-1">
                                 <p className="font-serif text-xl text-secondary">Drop resumes here</p>
-                                <p className="text-sm text-secondary/50 font-mono">PDFs only supported</p>
+                                <p className="text-sm text-secondary/50 font-mono">PDF or Word (.docx)</p>
                             </div>
                         </div>
 

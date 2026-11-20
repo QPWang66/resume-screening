@@ -8,12 +8,14 @@ class Settings(BaseSettings):
     
     # Database
     DATABASE_URL: str = "sqlite:///../data/resume_screener.db"
+    UPLOAD_DIR: str = "../data/uploads"
+    MAX_UPLOAD_MB: int = 20
     
     # LLM
     ANTHROPIC_API_KEY: Optional[str] = None
-    LLM_PROVIDER: str = "openai" 
+    LLM_PROVIDER: str = "anthropic"
     LLM_BASE_URL: Optional[str] = "http://localhost:11434/v1"
-    LLM_MODEL: str = "llama3.2"
+    LLM_MODEL: str = "claude-sonnet-5-5"
 
     
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Settings } from 'lucide-react';
+import { API_ROOT } from '../config';
 
-const API_Base = 'http://localhost:8000';
+const API_Base = API_ROOT;
 
 export default function ModelStatus({ onOpenSettings }) {
     const [status, setStatus] = useState(null); // { status: "online"|"offline", provider, model }
@@ -23,7 +24,11 @@ export default function ModelStatus({ onOpenSettings }) {
     useEffect(() => {
         checkStatus();
         const interval = setInterval(checkStatus, 10000); // Check every 10s
-        return () => clearInterval(interval);
+        window.addEventListener('llm-config-changed', checkStatus); // refresh right after Save
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('llm-config-changed', checkStatus);
+        };
     }, []);
 
     if (!status) return null;

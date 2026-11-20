@@ -20,6 +20,10 @@ class CandidateBase(SQLModel):
     concerns_json: Optional[str] = None
     highlights_json: Optional[str] = None
 
+    # Reviewer workflow
+    decision: Optional[str] = None  # shortlist, maybe, reject
+    notes: Optional[str] = None
+
 class Candidate(CandidateBase, table=True):
     __tablename__ = "candidates"
     

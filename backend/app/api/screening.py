@@ -1,23 +1,91 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 from typing import List
+from datetime import datetime, timezone
 import json
+import re
 import logging
+import os
+import shutil
+from app.config import settings
 from app.database import get_session
 from app.models.session import ScreeningSession, CriteriaConversation
 from app.models.candidate import Candidate
 from app.schemas.common import (
     SessionCreate, SessionResponse, CriteriaRefinementRequest, CriteriaRefinementResponse,
-    CandidateResponse, CandidateDetailResponse
+    CandidateResponse, CandidateDetailResponse, CandidateReviewUpdate
 )
 from app.services.llm.criteria import generate_criteria, refine_criteria
-from app.services.pdf_extractor import extract_text_from_pdf
-from app.services.batch_processor import process_session_background  # We will create this next
-import shutil
-import os
+from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
+from app.services.batch_processor import process_session_background
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
+
+_ROLE_PATTERN = re.compile(r"\b(?:seeking|hiring|looking for)\s+an?\s+(.{3,60}?)\s+(?:to|who|for|with|that)\b", re.I)
+_GENERIC_HEADINGS = {"job summary", "job description", "about the role", "about us", "overview", "summary", "role"}
+
+
+def _session_title(s: ScreeningSession) -> str:
+    """Title the user typed, else the role named in the JD, else its first meaningful line."""
+    if s.title and s.title.strip():
+        return s.title.strip()
+    # ponytail: regex heuristic; misses unusual phrasing, which is why the form has a title field
+    match = _ROLE_PATTERN.search(s.job_description)
+    if match:
+        return match.group(1).strip()
+    lines = [l.strip() for l in s.job_description.splitlines() if l.strip()]
+    first = next((l for l in lines if l.lower().rstrip(":") not in _GENERIC_HEADINGS), "Untitled role")
+    return first[:80]
+
+
+@router.get("/sessions", response_model=list)
+async def list_sessions(db: Session = Depends(get_session)):
+    sessions = db.exec(select(ScreeningSession).order_by(ScreeningSession.created_at.desc())).all()
+    shortlisted = dict(db.exec(
+        select(Candidate.session_id, func.count())
+        .where(Candidate.decision == "shortlist")
+        .group_by(Candidate.session_id)
+    ).all())
+    return [{
+        "id": s.id,
+        "title": _session_title(s),
+        "created_at": s.created_at,
+        "status": s.status,
+        "total_resumes": s.total_resumes,
+        "qualified_count": s.qualified_count,
+        "shortlisted_count": shortlisted.get(s.id, 0),
+    } for s in sessions]
+
+
+@router.get("/{session_id}", response_model=dict)
+async def get_screening_session(session_id: str, db: Session = Depends(get_session)):
+    session = db.get(ScreeningSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {
+        "id": session.id,
+        "title": _session_title(session),
+        "status": session.status,
+        "criteria_human_readable": session.criteria_human_readable,
+        "criteria_json": json.loads(session.criteria_json) if session.criteria_json else None,
+    }
+
+
+@router.delete("/{session_id}", response_model=dict)
+async def delete_screening_session(session_id: str, db: Session = Depends(get_session)):
+    session = db.get(ScreeningSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    for model in (Candidate, CriteriaConversation):
+        for row in db.exec(select(model).where(model.session_id == session_id)).all():
+            db.delete(row)
+    db.delete(session)
+    db.commit()
+    # Uploaded resumes are personal data: remove them with the session
+    shutil.rmtree(os.path.join(settings.UPLOAD_DIR, session_id), ignore_errors=True)
+    return {"deleted": session_id}
+
 
 @router.post("/start", response_model=SessionResponse)
 async def start_screening(
@@ -26,6 +94,7 @@ async def start_screening(
 ):
     # Create session
     db_session = ScreeningSession(
+        title=request.title,
         job_description=request.job_description,
         keep_count=request.keep_count,
         hr_notes=request.hr_notes
@@ -50,9 +119,7 @@ async def start_screening(
         db_session.total_input_tokens = usage.get("input_tokens", 0)
         db_session.total_output_tokens = usage.get("output_tokens", 0)
     except Exception as e:
-        logger.error(f"Failed to generate criteria: {e}")
-        import traceback
-        logger.error(traceback.format_exc())
+        logger.exception("Failed to generate criteria")
         raise HTTPException(status_code=500, detail=f"Criteria generation failed: {str(e)}")
 
     session.add(db_session)
@@ -81,39 +148,47 @@ async def upload_resumes(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
         
-    upload_dir = f"../data/uploads/{session_id}"
+    upload_dir = os.path.join(settings.UPLOAD_DIR, str(session.id))
     os.makedirs(upload_dir, exist_ok=True)
-    
+    max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
+
     uploaded_count = 0
     failed_files = []
     warnings = []
 
     for file in files:
+        # Strip any directory parts so "../../x" can't escape the upload dir
+        filename = os.path.basename(file.filename or "")
         try:
-            file_path = os.path.join(upload_dir, file.filename)
-            with open(file_path, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
+            ext = os.path.splitext(filename)[1].lower()
+            if ext not in (".pdf", ".docx"):
+                raise ValueError("Only PDF and Word (.docx) files are accepted")
+            content = file.file.read(max_bytes + 1)
+            if len(content) > max_bytes:
+                raise ValueError(f"File exceeds {settings.MAX_UPLOAD_MB} MB")
+            if ext == ".pdf" and not content.startswith(b"%PDF"):
+                raise ValueError("Not a valid PDF")
+            if ext == ".docx" and not content.startswith(b"PK"):
+                raise ValueError("Not a valid Word document")
 
+            with open(os.path.join(upload_dir, filename), "wb") as buffer:
+                buffer.write(content)
+
+            text, warning = extract_text_from_pdf(content) if ext == ".pdf" else extract_text_from_docx(content)
             candidate = Candidate(
                 session_id=session_id,
-                filename=file.filename,
+                filename=filename,
+                original_text=text,
+                extraction_warning=warning,
+                parsed_at=datetime.now(timezone.utc),
             )
-
-            # Extract text from PDF
-            with open(file_path, "rb") as f:
-                content = f.read()
-                text, warning = extract_text_from_pdf(content)
-                candidate.original_text = text
-                candidate.extraction_warning = warning
-                candidate.parsed_at = datetime.utcnow()
-
-                if warning:
-                    warnings.append({"filename": file.filename, "warning": warning})
+            if warning:
+                warnings.append({"filename": filename, "warning": warning})
 
             db.add(candidate)
             uploaded_count += 1
         except Exception as e:
-            failed_files.append({"filename": file.filename, "error": str(e)})
+            failed_files.append({"filename": filename or file.filename, "error": str(e)})
 
     session.total_resumes += uploaded_count
     db.add(session)
@@ -124,8 +199,6 @@ async def upload_resumes(
         "failed_files": failed_files,
         "warnings": warnings
     }
-
-from datetime import datetime
 
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)
 async def refine_session_criteria(
@@ -186,8 +259,7 @@ async def refine_session_criteria(
             "needs_reprocess": session.status == "criteria_updated"
         }
     except Exception as e:
-        import traceback
-        logger.error(f"Criteria refinement failed: {traceback.format_exc()}")
+        logger.exception("Criteria refinement failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/{session_id}/process")
@@ -222,7 +294,7 @@ async def process_resumes(
         session.qualified_count = 0
 
     session.status = "processing"
-    session.criteria_locked_at = datetime.utcnow()
+    session.criteria_locked_at = datetime.now(timezone.utc)
     db.add(session)
     db.commit()
 
@@ -256,7 +328,9 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
                 "passed_dealbreakers": c.passed_dealbreakers,
                 "one_liner": c.one_liner,
                 "rejection_reason": c.rejection_reason,
-                "extraction_warning": c.extraction_warning
+                "extraction_warning": c.extraction_warning,
+                "decision": c.decision,
+                "notes": c.notes
             })
         elif c.extraction_warning:  # Failed to extract - show in results with warning
             skipped_count += 1
@@ -273,13 +347,17 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
             
     return {
         "session": {
+            "id": session.id,
+            "title": _session_title(session),
             "total_resumes": session.total_resumes,
             "processed_count": session.processed_count,
             "qualified_count": session.qualified_count,
             "skipped_count": skipped_count,
             "status": session.status,
             "total_input_tokens": session.total_input_tokens or 0,
-            "total_output_tokens": session.total_output_tokens or 0
+            "total_output_tokens": session.total_output_tokens or 0,
+            "total_cache_creation_tokens": session.total_cache_creation_tokens or 0,
+            "total_cache_read_tokens": session.total_cache_read_tokens or 0
         },
         "candidates": candidate_list,
         "insights": json.loads(session.insights_json) if session.insights_json else {}
@@ -306,5 +384,25 @@ async def get_candidate_detail(
         strengths=json.loads(candidate.strengths_json) if candidate.strengths_json else None,
         concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else None,
         highlights=json.loads(candidate.highlights_json) if candidate.highlights_json else None,
-        original_text=candidate.original_text
+        original_text=candidate.original_text,
+        decision=candidate.decision,
+        notes=candidate.notes
     )
+
+
+@router.patch("/{session_id}/candidate/{candidate_id}", response_model=dict)
+async def update_candidate_review(
+    session_id: str,
+    candidate_id: str,
+    request: CandidateReviewUpdate,
+    db: Session = Depends(get_session)
+):
+    candidate = db.get(Candidate, candidate_id)
+    if not candidate or candidate.session_id != session_id:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    # Only fields the client actually sent change; decision=null clears it
+    for field, value in request.model_dump(exclude_unset=True).items():
+        setattr(candidate, field, value)
+    db.add(candidate)
+    db.commit()
+    return {"id": candidate.id, "decision": candidate.decision, "notes": candidate.notes}

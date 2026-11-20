@@ -6,7 +6,7 @@ from app.services.llm.scoring import score_resume
 import json
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,17 @@ def process_session_background(session_id: str):
     Wrapper to run async processing in a background thread.
     FastAPI's BackgroundTasks runs sync functions in a thread pool.
     """
-    asyncio.run(_process_session_async(session_id))
+    try:
+        asyncio.run(_process_session_async(session_id))
+    except Exception:
+        # Without this the session sits in "processing" forever and the UI spins
+        logger.exception(f"Batch processing crashed for session {session_id}")
+        with Session(engine) as db:
+            session = db.get(ScreeningSession, session_id)
+            if session:
+                session.status = "failed"
+                db.add(session)
+                db.commit()
 
 
 async def _process_session_async(session_id: str):
@@ -38,11 +48,18 @@ async def _process_session_async(session_id: str):
         qualified = 0
         total_input_tokens = session.total_input_tokens or 0
         total_output_tokens = session.total_output_tokens or 0
+        total_cache_creation_tokens = session.total_cache_creation_tokens or 0
+        total_cache_read_tokens = session.total_cache_read_tokens or 0
 
         async def process_one(candidate) -> tuple[bool, dict]:
             """Returns (success, usage_dict)"""
             if not candidate.original_text:
-                return False, {"input_tokens": 0, "output_tokens": 0}
+                return False, {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0
+                }
 
             try:
                 result, usage = await score_resume(candidate.original_text, criteria_json)
@@ -55,12 +72,17 @@ async def _process_session_async(session_id: str):
                 candidate.strengths_json = json.dumps(result.get("strengths"))
                 candidate.concerns_json = json.dumps(result.get("concerns"))
                 candidate.highlights_json = json.dumps(result.get("highlights"))
-                candidate.processed_at = datetime.utcnow()
+                candidate.processed_at = datetime.now(timezone.utc)
 
                 return True, usage
             except Exception as e:
                 logger.error(f"Failed to score candidate {candidate.id}: {e}")
-                return False, {"input_tokens": 0, "output_tokens": 0}
+                return False, {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0
+                }
 
         for candidate in candidates:
             success, usage = await process_one(candidate)
@@ -69,15 +91,19 @@ async def _process_session_async(session_id: str):
                 if candidate.passed_dealbreakers:
                     qualified += 1
 
-            # Accumulate token usage
+            # Accumulate token usage (including cache stats)
             total_input_tokens += usage.get("input_tokens", 0)
             total_output_tokens += usage.get("output_tokens", 0)
+            total_cache_creation_tokens += usage.get("cache_creation_input_tokens", 0)
+            total_cache_read_tokens += usage.get("cache_read_input_tokens", 0)
 
             # Update progress incrementally
             session.processed_count = processed
             session.qualified_count = qualified
             session.total_input_tokens = total_input_tokens
             session.total_output_tokens = total_output_tokens
+            session.total_cache_creation_tokens = total_cache_creation_tokens
+            session.total_cache_read_tokens = total_cache_read_tokens
             db.add(session)
             db.add(candidate)
             db.commit()  # Commit frequently so frontend sees progress
@@ -85,4 +111,11 @@ async def _process_session_async(session_id: str):
         session.status = "completed"
         db.add(session)
         db.commit()
-        logger.info(f"Completed batch processing for session {session_id}. Tokens used: {total_input_tokens} in, {total_output_tokens} out")
+
+        # Log with cache savings info
+        cache_savings = total_cache_read_tokens
+        logger.info(
+            f"Completed batch processing for session {session_id}. "
+            f"Tokens: {total_input_tokens} in, {total_output_tokens} out. "
+            f"Cache: {total_cache_creation_tokens} created, {cache_savings} read (saved)"
+        )

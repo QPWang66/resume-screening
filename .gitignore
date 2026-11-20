@@ -65,3 +65,13 @@ data/uploads/*
 !data/uploads/.gitkeep
 resumes/
 
+
+# npm cache
+.npm-cache/
+.playwright-mcp/
+
+# Browser test artifacts (may contain candidate screenshots)
+.playwright-mcp/
+
+# Agent workflow scratch (plans ledger, review packages)
+.superpowers/

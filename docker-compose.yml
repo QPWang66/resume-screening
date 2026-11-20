@@ -1,0 +1,39 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: resume-screener-backend
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite:///./data/resume_screener.db
+      - UPLOAD_DIR=./data/uploads
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+      - LLM_BASE_URL=${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      - LLM_MODEL=${LLM_MODEL:-claude-sonnet-5-5}
+    volumes:
+      - resume_data:/app/data
+    ports:
+      # Localhost only: the API has no auth and handles resumes (PII).
+      # The frontend reaches it through the nginx proxy on the Docker network.
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: resume-screener-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  resume_data:
+    name: resume-screener-data

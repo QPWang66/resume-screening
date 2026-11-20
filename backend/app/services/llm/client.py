@@ -7,7 +7,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-from app.schemas.config import LLMConfig
+from app.schemas.config import LLMConfig, is_blocked_model
+
 
 class LLMClient:
     def __init__(self):
@@ -61,14 +62,9 @@ class LLMClient:
             return []
             
         try:
-            if self.provider == "openai":
-                # Ollama/OpenAI compatible list models
-                response = await self.client.models.list()
-                return [model.id for model in response.data]
-            elif self.provider == "anthropic":
-                 # Anthropic doesn't have a simple list models API typically available or it changes
-                 # We return a static list of known good models
-                 return ["claude-3-opus-20240229", "claude-3-sonnet-20240229", "claude-3-haiku-20240307"]
+            # Both SDKs expose models.list(), so the list is never stale
+            response = await self.client.models.list()
+            return [m.id for m in response.data if not is_blocked_model(m.id)]
         except Exception as e:
             logger.error(f"Failed to list models: {e}")
             return []
@@ -82,53 +78,85 @@ class LLMClient:
         
         target_model = self.model
         try:
-            if self.provider == "anthropic":
-                # Minimal call to check key validity
-                # This might cost tokens, so we keep it minimal or just return true if client exists
-                # Ideally, we'd list models if possible, but Anthropic API differs. 
-                # For safety, we just assume online if initialized for now to save cost.
-                return {"status": "online", "provider": self.provider, "model": target_model}
-
-            elif self.provider == "openai":
-                # For Ollama, we can list models or do a dummy generation
-                try:
-                    await self.client.models.list()
-                    return {"status": "online", "provider": self.provider, "model": target_model}
-                except Exception as e:
-                    return {"status": "offline", "provider": self.provider, "error": str(e)}
-
+            # Listing models is free and verifies connectivity + API key
+            await self.client.models.list()
+            return {"status": "online", "provider": self.provider, "model": target_model}
         except Exception as e:
-            return {"status": "error", "provider": self.provider, "error": str(e)}
+            return {"status": "offline", "provider": self.provider, "error": str(e)}
 
-    async def generate_json(self, system: str, user: str, model: str = None) -> tuple[dict, dict]:
+    async def generate_json(
+        self,
+        system: str,
+        user: str,
+        model: str = None,
+        use_cache: bool = False
+    ) -> tuple[dict, dict]:
         """
         Generate JSON response from LLM.
 
+        Args:
+            system: System prompt
+            user: User prompt
+            model: Optional model override
+            use_cache: Enable prompt caching for Anthropic (caches system prompt)
+
         Returns:
             tuple: (parsed_json_response, usage_dict)
-            usage_dict contains: input_tokens, output_tokens, model
+            usage_dict contains: input_tokens, output_tokens, model,
+                                 cache_creation_input_tokens, cache_read_input_tokens
         """
         if not self.client:
             raise ValueError(f"LLM Client ({self.provider}) not initialized properly.")
 
         target_model = model or self.model
-        usage = {"input_tokens": 0, "output_tokens": 0, "model": target_model}
+        if is_blocked_model(target_model):
+            raise ValueError(f"Model '{target_model}' is blocked in this app")
+        usage = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "model": target_model
+        }
 
         try:
             if self.provider == "anthropic":
-                message = await self.client.messages.create(
-                    model=target_model,
-                    max_tokens=4000,
-                    temperature=0,
-                    system=system,
-                    messages=[
-                        {"role": "user", "content": user}
-                    ]
-                )
+                # All current Claude models support prompt caching
+                if use_cache:
+                    # Use prompt caching - cache the system prompt
+                    message = await self.client.messages.create(
+                        model=target_model,
+                        max_tokens=4000,
+                        temperature=0,
+                        system=[
+                            {
+                                "type": "text",
+                                "text": system,
+                                "cache_control": {"type": "ephemeral"}
+                            }
+                        ],
+                        messages=[
+                            {"role": "user", "content": user}
+                        ]
+                    )
+                else:
+                    # Standard call without caching
+                    message = await self.client.messages.create(
+                        model=target_model,
+                        max_tokens=4000,
+                        temperature=0,
+                        system=system,
+                        messages=[
+                            {"role": "user", "content": user}
+                        ]
+                    )
+
                 content = message.content[0].text
                 usage = {
                     "input_tokens": message.usage.input_tokens,
                     "output_tokens": message.usage.output_tokens,
+                    "cache_creation_input_tokens": getattr(message.usage, 'cache_creation_input_tokens', 0) or 0,
+                    "cache_read_input_tokens": getattr(message.usage, 'cache_read_input_tokens', 0) or 0,
                     "model": target_model
                 }
 
@@ -146,6 +174,8 @@ class LLMClient:
                 usage = {
                     "input_tokens": response.usage.prompt_tokens if response.usage else 0,
                     "output_tokens": response.usage.completion_tokens if response.usage else 0,
+                    "cache_creation_input_tokens": 0,  # Not supported by OpenAI/Ollama
+                    "cache_read_input_tokens": 0,
                     "model": target_model
                 }
 
@@ -156,14 +186,7 @@ class LLMClient:
             elif "```" in content:
                 content = content.split("```")[1].split("```")[0]
 
-            parsed = json.loads(content.strip())
-
-            # Validate that we got expected fields for criteria responses
-            if "human_readable" not in parsed and "structured" not in parsed:
-                logger.warning(f"LLM response missing expected fields. Keys: {list(parsed.keys())}")
-                logger.debug(f"Full response: {content[:500]}")
-
-            return parsed, usage
+            return json.loads(content.strip()), usage
 
         except json.JSONDecodeError as e:
             logger.error(f"LLM JSON parse error ({self.provider}): {e}")

@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-from typing import Optional, List, Any, Dict
+from pydantic import BaseModel, Field
+from typing import Optional, List, Any, Dict, Literal
 from datetime import datetime
 
 # --- Criteria ---
@@ -21,6 +21,7 @@ class CriteriaSchema(BaseModel):
 
 # --- Session ---
 class SessionCreate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=120)
     job_description: str
     keep_count: int
     hr_notes: Optional[str] = None
@@ -67,3 +68,9 @@ class CandidateDetailResponse(CandidateResponse):
     concerns: Optional[List[str]] = None
     highlights: Optional[List[str]] = None
     original_text: Optional[str] = None
+    decision: Optional[str] = None
+    notes: Optional[str] = None
+
+class CandidateReviewUpdate(BaseModel):
+    decision: Optional[Literal["shortlist", "maybe", "reject"]] = None
+    notes: Optional[str] = Field(default=None, max_length=5000)

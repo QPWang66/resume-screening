@@ -8,7 +8,8 @@ export default function ProgressTracker({ session, onComplete }) {
         : 0;
 
     useEffect(() => {
-        if (session.status === 'completed') {
+        // 'failed' = batch crashed; show whatever was scored
+        if (['completed', 'failed'].includes(session.status)) {
             onComplete();
         }
     }, [session.status, onComplete]);

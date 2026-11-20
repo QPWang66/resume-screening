@@ -1,20 +1,72 @@
 import React, { useState } from 'react';
-import { Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle } from 'lucide-react';
+import { Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign } from 'lucide-react';
 import CandidateCard from './CandidateCard';
 
-export default function ResultsDashboard({ results, onExport, onSelectCandidate, sessionId }) {
+// Pricing per 1M tokens (Anthropic Claude 3.5 Sonnet as default)
+const PRICING = {
+    input: 3.00,           // $3 per 1M input tokens
+    output: 15.00,         // $15 per 1M output tokens
+    cache_write: 3.75,     // $3.75 per 1M tokens (cache creation)
+    cache_read: 0.30,      // $0.30 per 1M tokens (cache read - 90% discount!)
+};
+
+function calculateCost(session) {
+    const inputTokens = session.total_input_tokens || 0;
+    const outputTokens = session.total_output_tokens || 0;
+    const cacheCreationTokens = session.total_cache_creation_tokens || 0;
+    const cacheReadTokens = session.total_cache_read_tokens || 0;
+
+    // Calculate actual cost
+    const inputCost = (inputTokens / 1_000_000) * PRICING.input;
+    const outputCost = (outputTokens / 1_000_000) * PRICING.output;
+    const cacheWriteCost = (cacheCreationTokens / 1_000_000) * PRICING.cache_write;
+    const cacheReadCost = (cacheReadTokens / 1_000_000) * PRICING.cache_read;
+
+    // What we would have paid without caching (cache reads would have been full input price)
+    const costWithoutCache = inputCost + outputCost + ((cacheReadTokens / 1_000_000) * PRICING.input);
+    const actualCost = inputCost + outputCost + cacheWriteCost + cacheReadCost;
+    const savings = costWithoutCache - actualCost;
+
+    return {
+        total: actualCost,
+        savings: savings > 0 ? savings : 0,
+        breakdown: {
+            input: inputCost,
+            output: outputCost,
+            cacheWrite: cacheWriteCost,
+            cacheRead: cacheReadCost,
+        },
+        tokens: {
+            input: inputTokens,
+            output: outputTokens,
+            cacheCreation: cacheCreationTokens,
+            cacheRead: cacheReadTokens,
+        }
+    };
+}
+
+export default function ResultsDashboard({ results, onExport, onSelectCandidate, onUpdateCandidate, sessionId }) {
     const { candidates, session } = results;
     const [filterMode, setFilterMode] = useState('all'); // all, qualified, rejected, skipped
+    const [showCostDetails, setShowCostDetails] = useState(false);
 
     // Count skipped candidates
     const skippedCount = candidates.filter(c => c.skipped).length;
     const processedCount = candidates.filter(c => !c.skipped).length;
     const rejectedCount = processedCount - session.qualified_count;
+    // Rank is the position in the full ranking, so it doesn't change when a filter is applied
+    const rankOf = new Map(candidates.filter(c => !c.skipped).map((c, i) => [c.id, i + 1]));
+    const shortlistedCount = candidates.filter(c => c.decision === 'shortlist').length;
+
+    // Calculate costs
+    const cost = calculateCost(session);
+    const hasCacheSavings = cost.savings > 0.001;
 
     const filteredCandidates = candidates.filter(c => {
         if (filterMode === 'qualified') return c.passed_dealbreakers && !c.skipped;
         if (filterMode === 'rejected') return !c.passed_dealbreakers && !c.skipped;
         if (filterMode === 'skipped') return c.skipped;
+        if (filterMode === 'shortlisted') return c.decision === 'shortlist';
         return true;
     });
 
@@ -23,7 +75,7 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b-2 border-secondary/10 pb-8">
                 <div>
-                    <p className="font-mono text-sm text-secondary/50 uppercase tracking-widest mb-2">Screening Complete</p>
+                    <p className="font-mono text-sm text-secondary/50 uppercase tracking-widest mb-2">{session.title || 'Screening Complete'}</p>
                     <h1 className="text-5xl font-display font-semibold text-secondary">
                         Found <span className="text-primary">{session.qualified_count}</span> <br />
                         Matches
@@ -36,7 +88,50 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                     )}
                 </div>
 
-                <div className="flex gap-4">
+                <div className="flex gap-4 items-start">
+                    {/* Cost Summary Badge */}
+                    <div
+                        className="bg-white border border-secondary/20 rounded-xl p-3 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
+                        onClick={() => setShowCostDetails(!showCostDetails)}
+                    >
+                        <div className="flex items-center gap-2 text-sm">
+                            <DollarSign className="w-4 h-4 text-secondary/60" />
+                            <span className="font-mono font-bold text-secondary">
+                                ${cost.total.toFixed(4)}
+                            </span>
+                            {hasCacheSavings && (
+                                <span className="text-xs text-accent-green flex items-center gap-1">
+                                    <Zap className="w-3 h-3" />
+                                    saved ${cost.savings.toFixed(4)}
+                                </span>
+                            )}
+                        </div>
+                        {showCostDetails && (
+                            <div className="mt-2 pt-2 border-t border-secondary/10 text-xs text-secondary/60 space-y-1">
+                                <div className="flex justify-between gap-4">
+                                    <span>Input tokens:</span>
+                                    <span className="font-mono">{cost.tokens.input.toLocaleString()}</span>
+                                </div>
+                                <div className="flex justify-between gap-4">
+                                    <span>Output tokens:</span>
+                                    <span className="font-mono">{cost.tokens.output.toLocaleString()}</span>
+                                </div>
+                                {cost.tokens.cacheCreation > 0 && (
+                                    <div className="flex justify-between gap-4">
+                                        <span>Cache write:</span>
+                                        <span className="font-mono">{cost.tokens.cacheCreation.toLocaleString()}</span>
+                                    </div>
+                                )}
+                                {cost.tokens.cacheRead > 0 && (
+                                    <div className="flex justify-between gap-4 text-accent-green">
+                                        <span>Cache hits:</span>
+                                        <span className="font-mono">{cost.tokens.cacheRead.toLocaleString()}</span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
                     <button
                         onClick={onExport}
                         className="btn-primary py-2 px-6 text-sm shadow-sharp hover:shadow-sharp-lg flex items-center gap-2"
@@ -70,6 +165,12 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                         >
                             REJECTED <span className="text-xs opacity-60 ml-1 font-mono">({rejectedCount})</span>
                         </button>
+                        <button
+                            onClick={() => setFilterMode('shortlisted')}
+                            className={`px-4 py-2 rounded-full text-sm font-bold transition-all ${filterMode === 'shortlisted' ? 'bg-primary text-white' : 'text-secondary/60 hover:text-primary'}`}
+                        >
+                            MY SHORTLIST <span className="text-xs opacity-60 ml-1 font-mono">({shortlistedCount})</span>
+                        </button>
                         {skippedCount > 0 && (
                             <button
                                 onClick={() => setFilterMode('skipped')}
@@ -82,12 +183,13 @@ export default function ResultsDashboard({ results, onExport, onSelectCandidate,
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
-                    {filteredCandidates.map((c, i) => (
+                    {filteredCandidates.map((c) => (
                         <CandidateCard
                             key={c.id}
                             candidate={c}
-                            rank={c.skipped ? null : i + 1}
+                            rank={c.skipped ? null : rankOf.get(c.id)}
                             onClick={() => !c.skipped && onSelectCandidate(c.id)}
+                            onDecide={(decision) => onUpdateCandidate(c.id, { decision })}
                             sessionId={sessionId}
                         />
                     ))}

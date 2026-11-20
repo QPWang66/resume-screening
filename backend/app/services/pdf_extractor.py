@@ -131,3 +131,21 @@ def extract_text_simple(file_content: bytes) -> str:
     """
     text, _ = extract_text_from_pdf(file_content)
     return text
+
+
+def extract_text_from_docx(file_content: bytes) -> tuple[str, str | None]:
+    """Extract text from a Word .docx file, including tables (common in resume templates)."""
+    import docx
+    try:
+        doc = docx.Document(io.BytesIO(file_content))
+    except Exception as e:
+        logger.error(f"DOCX extraction failed: {e}")
+        return "", "Could not read Word document (may be corrupted)"
+    parts = [p.text for p in doc.paragraphs]
+    for table in doc.tables:
+        for row in table.rows:
+            parts.append(" | ".join(cell.text for cell in row.cells))
+    text = "\n".join(p for p in parts if p.strip()).strip()
+    if len(text) < 50:
+        return "", "Could not extract text from Word document (it may be empty or image-only)"
+    return text, None

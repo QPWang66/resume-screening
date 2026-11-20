@@ -1,9 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Check, ArrowLeft, Download, Award, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
+import DecisionButtons from './DecisionButtons';
+import { stripExt } from '../../format';
 
-export default function CandidateDetail({ candidate, onClose }) {
+export default function CandidateDetail({ candidate, onClose, onUpdate }) {
+    const [notes, setNotes] = useState(candidate?.notes || '');
+
     if (!candidate) return null;
+
+    const saveNotes = () => {
+        if (notes !== (candidate.notes || '')) onUpdate(candidate.id, { notes });
+    };
 
     return (
         <motion.div
@@ -23,7 +31,7 @@ export default function CandidateDetail({ candidate, onClose }) {
                             <ArrowLeft className="w-3 h-3" /> Back to Dashboard
                         </button>
                         <h1 className="text-4xl md:text-5xl font-display font-semibold text-secondary mb-2">
-                            {candidate.filename.replace('.pdf', '')}
+                            {stripExt(candidate.filename)}
                         </h1>
                         <div className="flex items-center gap-4">
                             {candidate.passed_dealbreakers ? (
@@ -98,6 +106,22 @@ export default function CandidateDetail({ candidate, onClose }) {
 
                     {/* Sidebar */}
                     <div className="md:col-span-4 space-y-6">
+                        <div className="bg-background p-6 rounded-2xl border-2 border-secondary shadow-sharp-sm space-y-4">
+                            <h3 className="font-bold text-secondary font-mono text-sm uppercase tracking-wider border-b border-secondary/10 pb-2">Your Decision</h3>
+                            <DecisionButtons size="lg" value={candidate.decision} onChange={(decision) => onUpdate(candidate.id, { decision })} />
+                            <label htmlFor="candidate-notes" className="block text-xs font-mono text-secondary/60 uppercase tracking-wider">Notes</label>
+                            <textarea
+                                id="candidate-notes"
+                                rows={4}
+                                maxLength={5000}
+                                value={notes}
+                                onChange={(e) => setNotes(e.target.value)}
+                                onBlur={saveNotes}
+                                placeholder="Phone screen booked, salary expectations, referral…"
+                                className="w-full p-3 bg-white rounded-xl border-2 border-secondary/10 focus:border-primary focus:outline-none text-sm resize-y"
+                            />
+                            <p className="text-xs text-secondary/40">Saved when you click away. Included in the CSV export.</p>
+                        </div>
                         <div className="bg-background p-6 rounded-2xl border-2 border-secondary/10 shadow-sharp-sm">
                             <h3 className="font-bold text-secondary mb-6 font-mono text-sm uppercase tracking-wider border-b border-secondary/10 pb-2">Key Strengths</h3>
                             <ul className="space-y-4">

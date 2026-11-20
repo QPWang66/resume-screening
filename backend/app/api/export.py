@@ -5,6 +5,7 @@ import csv
 import io
 import os
 
+from app.config import settings
 from app.database import get_session
 from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
@@ -29,7 +30,7 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
     writer = csv.writer(csv_stream)
 
     # Header row
-    writer.writerow(["Rank", "Filename", "Score", "Status", "One Liner", "Rejection Reason"])
+    writer.writerow(["Rank", "Filename", "Score", "Status", "Decision", "Notes", "One Liner", "Rejection Reason"])
 
     rank = 1
     for candidate in candidates:
@@ -48,6 +49,8 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
             candidate.filename,
             candidate.final_score if candidate.final_score is not None else "-",
             status,
+            (candidate.decision or "").capitalize(),
+            candidate.notes or "",
             candidate.one_liner or "",
             candidate.rejection_reason or ""
         ])
@@ -75,14 +78,15 @@ async def get_resume_pdf(
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     # Get the file path
-    upload_dir = f"../data/uploads/{session_id}"
-    file_path = os.path.join(upload_dir, candidate.filename)
+    file_path = os.path.join(settings.UPLOAD_DIR, session_id, candidate.filename)
 
     if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="PDF file not found")
+        raise HTTPException(status_code=404, detail="Resume file not found")
 
-    return FileResponse(
-        path=file_path,
-        media_type="application/pdf",
-        filename=candidate.filename
-    )
+    if candidate.filename.lower().endswith(".docx"):
+        media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    else:
+        media_type = "application/pdf"
+    # inline: PDFs open in the browser tab, Word files download
+    return FileResponse(path=file_path, media_type=media_type, filename=candidate.filename,
+                        content_disposition_type="inline")
