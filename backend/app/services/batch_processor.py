@@ -34,13 +34,14 @@ def clear_scoring_failed(candidate) -> None:
         candidate.extraction_warning = rest or None
 
 
-def process_session_background(session_id: str):
+async def process_session_background(session_id: str):
     """
-    Wrapper to run async processing in a background thread.
-    FastAPI's BackgroundTasks runs sync functions in a thread pool.
+    Runs on the server's own event loop (FastAPI awaits async background tasks there).
+    Don't move this to a thread with asyncio.run: the shared async LLM client's pooled
+    connections belong to the server loop, and awaiting them from another loop hangs forever.
     """
     try:
-        asyncio.run(_process_session_async(session_id))
+        await _process_session_async(session_id)
     except Exception:
         # Without this the session sits in "processing" forever and the UI spins
         logger.exception(f"Batch processing crashed for session {session_id}")

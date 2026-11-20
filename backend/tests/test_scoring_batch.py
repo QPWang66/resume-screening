@@ -178,3 +178,10 @@ def test_successful_score_clears_stale_failure_warning(client, db, make_session,
     _, cands = _load(sid)
     assert all(c.processed_at is not None for c in cands.values())
     assert all(c.extraction_warning is None for c in cands.values())
+
+
+def test_background_task_runs_on_server_loop():
+    # A sync wrapper using asyncio.run in a worker thread hangs forever on real servers:
+    # the shared async LLM client's pooled connections belong to the server's loop.
+    import inspect
+    assert inspect.iscoroutinefunction(batch_processor.process_session_background)
