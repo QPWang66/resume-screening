@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "anthropic"
     LLM_BASE_URL: Optional[str] = "http://localhost:11434/v1"
     LLM_MODEL: str = "claude-sonnet-5-5"
+    SCORING_CONCURRENCY: int = 5
 
     
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

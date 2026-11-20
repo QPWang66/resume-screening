@@ -1,5 +1,6 @@
 from sqlmodel import Session
 from app.database import engine
+from app.config import settings
 from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
 from app.services.llm.scoring import score_resume
@@ -51,45 +52,49 @@ async def _process_session_async(session_id: str):
         total_cache_creation_tokens = session.total_cache_creation_tokens or 0
         total_cache_read_tokens = session.total_cache_read_tokens or 0
 
-        async def process_one(candidate) -> tuple[bool, dict]:
-            """Returns (success, usage_dict)"""
-            if not candidate.original_text:
-                return False, {
-                    "input_tokens": 0,
-                    "output_tokens": 0,
-                    "cache_creation_input_tokens": 0,
-                    "cache_read_input_tokens": 0
-                }
+        empty_usage = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+        }
+        semaphore = asyncio.Semaphore(max(1, settings.SCORING_CONCURRENCY))
 
-            try:
-                result, usage = await score_resume(candidate.original_text, criteria_json)
+        async def score_one(candidate_id: str, text: str):
+            """Runs concurrently. Only awaits the LLM and returns data: it must
+            never touch ORM objects or the DB session."""
+            async with semaphore:
+                try:
+                    result, usage = await score_resume(text, criteria_json)
+                    return candidate_id, result, usage
+                except Exception as e:
+                    logger.error(f"Failed to score candidate {candidate_id}: {e}")
+                    return candidate_id, None, empty_usage
 
-                candidate.passed_dealbreakers = result.get("passed_dealbreakers")
-                candidate.rejection_reason = result.get("rejection_reason")
-                candidate.final_score = result.get("final_score")
-                candidate.one_liner = result.get("one_liner")
-                candidate.category_scores_json = json.dumps(result.get("category_scores"))
-                candidate.strengths_json = json.dumps(result.get("strengths"))
-                candidate.concerns_json = json.dumps(result.get("concerns"))
-                candidate.highlights_json = json.dumps(result.get("highlights"))
-                candidate.processed_at = datetime.now(timezone.utc)
+        by_id = {c.id: c for c in candidates}
+        tasks = [score_one(c.id, c.original_text) for c in candidates if c.original_text]
 
-                return True, usage
-            except Exception as e:
-                logger.error(f"Failed to score candidate {candidate.id}: {e}")
-                return False, {
-                    "input_tokens": 0,
-                    "output_tokens": 0,
-                    "cache_creation_input_tokens": 0,
-                    "cache_read_input_tokens": 0
-                }
+        # All ORM mutation and commits happen here, in a single consumer loop.
+        for fut in asyncio.as_completed(tasks):
+            candidate_id, result, usage = await fut
+            candidate = by_id[candidate_id]
 
-        for candidate in candidates:
-            success, usage = await process_one(candidate)
-            if success:
-                processed += 1
-                if candidate.passed_dealbreakers:
-                    qualified += 1
+            if result is not None:
+                try:
+                    candidate.passed_dealbreakers = result.get("passed_dealbreakers")
+                    candidate.rejection_reason = result.get("rejection_reason")
+                    candidate.final_score = result.get("final_score")
+                    candidate.one_liner = result.get("one_liner")
+                    candidate.category_scores_json = json.dumps(result.get("category_scores"))
+                    candidate.strengths_json = json.dumps(result.get("strengths"))
+                    candidate.concerns_json = json.dumps(result.get("concerns"))
+                    candidate.highlights_json = json.dumps(result.get("highlights"))
+                    candidate.processed_at = datetime.now(timezone.utc)
+                    processed += 1
+                    if candidate.passed_dealbreakers:
+                        qualified += 1
+                except Exception as e:
+                    logger.error(f"Failed to save result for candidate {candidate_id}: {e}")
 
             # Accumulate token usage (including cache stats)
             total_input_tokens += usage.get("input_tokens", 0)
@@ -106,7 +111,7 @@ async def _process_session_async(session_id: str):
             session.total_cache_read_tokens = total_cache_read_tokens
             db.add(session)
             db.add(candidate)
-            db.commit()  # Commit frequently so frontend sees progress
+            db.commit()  # Commit per result so frontend sees progress
 
         session.status = "completed"
         db.add(session)
