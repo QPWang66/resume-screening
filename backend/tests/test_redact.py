@@ -35,7 +35,7 @@ def test_name_words_replaced_later_and_urls():
     assert out.count("[LINK]") == 2 and "[PHONE]" in out
 
 
-def test_blind_session_scores_redacted_text(db, make_session, fake_llm):
+def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
     fake = fake_llm(lambda system, user: dict(SCORE))
     sid = make_session(db, status="processing", blind_mode=True, criteria_json="{}")
     db.add(Candidate(session_id=sid, filename="a.docx",
@@ -46,5 +46,56 @@ def test_blind_session_scores_redacted_text(db, make_session, fake_llm):
     prompts = [c["user"] for c in fake.calls]
     assert any("[EMAIL]" in p for p in prompts)
     assert not any("jane.doe@x.com" in p for p in prompts)
+    assert any("[NAME]" in p for p in prompts)
+    assert not any("Jane" in p for p in prompts)
     cand = db.query(Candidate).filter(Candidate.session_id == sid).one()
     assert "jane.doe@x.com" in cand.original_text
+
+
+import json
+import pytest
+
+
+@pytest.mark.parametrize("text,gone", [
+    ("JANE DOE\nToronto, ON | jane@x.com", ["JANE", "DOE", "jane"]),
+    ("José García\nMadrid", ["José", "García"]),
+    ("Zoë Smith", ["Zoë", "Smith"]),
+    ("Jane Doe, P.Eng.\nCalgary", ["Jane", "Doe", "P.Eng"]),
+    ("Dr. Jane Doe", ["Jane", "Doe"]),
+    ("Jane van der Berg", ["Jane", "Berg"]),
+    ("Curriculum Vitae\nJane Doe\nToronto", ["Jane", "Doe"]),
+    ("Senior Software Engineer\nJane Doe", ["Jane", "Doe"]),
+    ("Jane Doe\nJANE DOE built the API", ["Jane", "JANE", "Doe", "DOE"]),
+])
+def test_name_variants(text, gone):
+    out = redact_pii(text)
+    for g in gone:
+        assert g not in out, out
+    assert "[NAME]" in out
+
+
+def test_name_heading_survives():
+    assert "Curriculum Vitae" in redact_pii("Curriculum Vitae\nJane Doe\nToronto")
+    assert "Senior Software Engineer" in redact_pii("Senior Software Engineer\nJane Doe")
+
+
+@pytest.mark.parametrize("text", ["Started 2021-03-15", "2019.01-2021.03", "192.168.100.1"])
+def test_dates_and_ips_not_phones(text):
+    assert redact_pii(text) == text
+
+
+@pytest.mark.parametrize("text", ["416.555.0199", "+1 (416) 555-0199"])
+def test_real_phones(text):
+    assert redact_pii(text) == "[PHONE]"
+
+
+def test_blind_detail_evidence_uses_redacted_text(client, db, make_session):
+    sid = make_session(db, blind_mode=True)
+    c = Candidate(session_id=sid, filename="a.pdf",
+                  original_text="Jane Doe\nJane Doe led the migration of 40 services",
+                  category_scores_json=json.dumps({"x": {"score": 80,
+                      "evidence": ["[NAME] led the migration of 40 services"]}}))
+    db.add(c)
+    db.commit()
+    r = client.get(f"/api/screening/{sid}/candidate/{c.id}").json()
+    assert r["unverified_evidence"] == []

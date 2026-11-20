@@ -464,6 +464,8 @@ async def get_candidate_detail(
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
+    session = db.get(ScreeningSession, session_id)
+    seen_text = redact_pii(candidate.original_text) if session and session.blind_mode else candidate.original_text
     return CandidateDetailResponse(
         id=candidate.id,
         filename=candidate.filename,
@@ -478,7 +480,7 @@ async def get_candidate_detail(
         original_text=candidate.original_text,
         decision=candidate.decision,
         notes=candidate.notes,
-        unverified_evidence=unverified_quotes(candidate.original_text, category_scores),
+        unverified_evidence=unverified_quotes(seen_text, category_scores),
         interview_questions=json.loads(candidate.interview_questions_json) if candidate.interview_questions_json else None,
         scored_model=candidate.scored_model,
         scored_criteria_version=candidate.scored_criteria_version,
