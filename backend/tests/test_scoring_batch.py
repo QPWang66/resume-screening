@@ -3,6 +3,7 @@ import time
 
 from sqlmodel import Session
 
+from app.config import settings
 from app.database import engine
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
@@ -33,8 +34,18 @@ def _load(sid):
 
 
 def test_scores_run_concurrently(client, db, make_session, monkeypatch):
+    in_flight = 0
+    peak = 0
+    events = []
+
     async def fake(text, criteria):
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        events.append(("start", text))
         await asyncio.sleep(0.2)
+        events.append(("end", text))
+        in_flight -= 1
         return dict(RESULT), dict(USAGE)
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
@@ -46,6 +57,9 @@ def test_scores_run_concurrently(client, db, make_session, monkeypatch):
 
     sess, cands = _load(sid)
     assert elapsed < 0.8, elapsed
+    assert 2 <= peak <= settings.SCORING_CONCURRENCY, peak
+    # Cache warm-up: the first call finishes before any other starts
+    assert events[0][0] == "start" and events[1] == ("end", events[0][1]), events[:3]
     assert all(c.processed_at is not None for c in cands.values())
     assert sess.processed_count == 6
     assert sess.total_input_tokens == 60

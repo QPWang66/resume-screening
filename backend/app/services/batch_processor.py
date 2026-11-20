@@ -104,9 +104,17 @@ async def _process_session_async(session_id: str):
             for c in candidates if c.original_text
         ]
 
+        async def results():
+            """Score the first resume alone so it writes the prompt cache (the
+            shared system prompt), then run the rest concurrently and read it."""
+            if not tasks:
+                return
+            yield await tasks[0]
+            for fut in asyncio.as_completed(tasks[1:]):
+                yield await fut
+
         # All ORM mutation and commits happen here, in a single consumer loop.
-        for fut in asyncio.as_completed(tasks):
-            candidate_id, result, usage = await fut
+        async for candidate_id, result, usage in results():
             candidate = by_id[candidate_id]
 
             if result is not None:
