@@ -1,5 +1,19 @@
+# Normalise text to LF in the repo and the working tree; Windows scripts keep CRLF
+* text=auto eol=lf
 *.bat text eol=crlf
 *.txt text eol=crlf
+*.sh text eol=lf
+
+# Binary files: never touch
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.woff binary
+*.woff2 binary
 
 # Left out of the share zip (make-share-zip.bat): developer-only files
 .gitattributes export-ignore
