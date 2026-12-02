@@ -38,3 +38,20 @@ def test_criteria_without_human_readable_is_retried_then_rejected(client, fake_l
     assert r.status_code == 500
     assert r.json()["detail"] == "Criteria generation failed: The AI returned an unusable answer. Try again."
     assert len(fake.calls) == 2
+
+
+def test_unusable_reply_never_reaches_logs_even_via_tracebacks(client, fake_llm, caplog):
+    import logging
+
+    sentinel = "SENTINEL-RAW-OUTPUT"
+    bad = {"structured": {"note": sentinel}}  # valid JSON, but no human_readable
+    fake_llm([bad, bad])
+    caplog.set_level(logging.DEBUG)
+    r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
+    assert r.status_code == 500
+    assert sentinel not in r.text
+
+    fmt = logging.Formatter("%(name)s %(levelname)s %(message)s")
+    logged = "\n".join(fmt.format(rec) for rec in caplog.records)  # includes exception tracebacks
+    assert "Failed to generate criteria" in logged  # the route's logger.exception did run
+    assert sentinel not in logged

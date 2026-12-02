@@ -72,4 +72,5 @@ async def structured_call(
         return _parse(raw, schema), usage
     except (json.JSONDecodeError, ValidationError) as e:
         _log_unusable(provider, e, raw, attempt=2)
-        raise LLMBadOutput(BAD_OUTPUT) from e
+        # `from None`: a chained ValidationError prints input_value (the parsed reply) in tracebacks
+        raise LLMBadOutput(BAD_OUTPUT) from None
