@@ -1,6 +1,7 @@
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import settings
+from app.models import Candidate, CriteriaConversation, ScreeningSession  # noqa: F401
 
 # Import all models to ensure SQLModel relationships resolve correctly
 # This must happen before create_db_and_tables() is called
