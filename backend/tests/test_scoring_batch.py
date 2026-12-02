@@ -2,7 +2,6 @@ import asyncio
 
 from sqlmodel import Session
 
-from app.db.engine import engine
 from app.db.tables import Candidate, ScreeningSession
 from app.domain.errors import LLMBadOutput
 from app.domain.models import ScoreResult
@@ -35,7 +34,7 @@ def _seed(db, make_session, n):
     return sid
 
 
-def _load(sid):
+def _load(engine, sid):
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
         cands = s.query(Candidate).filter(Candidate.session_id == sid).all()
@@ -44,7 +43,7 @@ def _load(sid):
         return sess, by_text
 
 
-def test_scores_run_concurrently(client, score_session, db, make_session, monkeypatch):
+def test_scores_run_concurrently(client, engine, score_session, db, make_session, monkeypatch):
     """7 resumes, at most 3 at a time: the first is scored alone (it writes the prompt cache),
     then the other 6 in two rounds of 3. Every call after the first waits on a 3-party barrier,
     which only opens when 3 calls are in flight together: without concurrency it times out and
@@ -81,13 +80,13 @@ def test_scores_run_concurrently(client, score_session, db, make_session, monkey
     assert peak == limit, peak  # concurrent, but never more than the limit
     # Cache warm-up: the first call finishes before any other starts
     assert events[0][0] == "start" and events[1] == ("end", events[0][1]), events[:3]
-    sess, cands = _load(sid)
+    sess, cands = _load(engine, sid)
     assert all(c.processed_at is not None for c in cands.values())
     assert sess.processed_count == 7
     assert sess.total_input_tokens == 70
 
 
-def test_one_failure_does_not_stop_batch(client, score_session, db, make_session, monkeypatch):
+def test_one_failure_does_not_stop_batch(client, engine, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         await asyncio.sleep(0.05)
         if text == "resume-2":
@@ -99,7 +98,7 @@ def test_one_failure_does_not_stop_batch(client, score_session, db, make_session
 
     score_session(sid)
 
-    sess, cands = _load(sid)
+    sess, cands = _load(engine, sid)
     assert sess.processed_count == 5
     assert sess.status == "completed"
     assert cands["resume-2"].processed_at is None
@@ -108,7 +107,7 @@ def test_one_failure_does_not_stop_batch(client, score_session, db, make_session
 FAIL_WARNING = "AI scoring failed. Re-run screening to retry."
 
 
-def test_failed_scoring_is_visible_in_results(client, score_session, db, make_session, monkeypatch):
+def test_failed_scoring_is_visible_in_results(client, engine, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         if text == "resume-2":
             raise RuntimeError("boom")
@@ -119,7 +118,7 @@ def test_failed_scoring_is_visible_in_results(client, score_session, db, make_se
 
     score_session(sid)
 
-    sess, cands = _load(sid)
+    sess, cands = _load(engine, sid)
     assert sess.processed_count == 2
     assert cands["resume-2"].extraction_warning == FAIL_WARNING
     res = client.get(f"/api/screening/{sid}/results").json()
@@ -130,7 +129,7 @@ def test_failed_scoring_is_visible_in_results(client, score_session, db, make_se
     assert res["session"]["skipped_count"] == 1
 
 
-def test_reprocess_clears_stale_ai_output(client, score_session, db, make_session, monkeypatch):
+def test_reprocess_clears_stale_ai_output(client, engine, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
@@ -171,7 +170,9 @@ def test_reprocess_clears_stale_ai_output(client, score_session, db, make_sessio
         assert s.get(Candidate, ocr_id).extraction_warning == "OCR used"
 
 
-def test_process_route_queues_the_job_and_wakes_the_worker(client, run_jobs, db, make_session, monkeypatch):
+def test_process_route_queues_the_job_and_wakes_the_worker(
+    client, engine, run_jobs, db, make_session, monkeypatch
+):
     from sqlmodel import select
 
     from app.db.tables import Job
@@ -201,12 +202,12 @@ def test_process_route_queues_the_job_and_wakes_the_worker(client, run_jobs, db,
     assert r.json() == {"status": "processing_started", "is_reprocess": False}
     assert woken == [True]  # the request returns at once; the worker does the scoring
     assert jobs() == ["queued"]
-    assert _load(sid)[0].status == "queued"
+    assert _load(engine, sid)[0].status == "queued"
 
     run_jobs()
 
     assert seen == ["processing"]
-    assert _load(sid)[0].status == "completed"
+    assert _load(engine, sid)[0].status == "completed"
     assert jobs() == ["done"]
 
 
@@ -220,7 +221,9 @@ def test_process_route_refuses_busy_or_empty_sessions(client, db, make_session):
     assert client.post("/api/screening/nope/process").status_code == 404
 
 
-def test_scoring_failure_keeps_real_extraction_warning(client, score_session, db, make_session, monkeypatch):
+def test_scoring_failure_keeps_real_extraction_warning(
+    client, engine, score_session, db, make_session, monkeypatch
+):
     async def fail(provider, text, criteria):
         raise LLMBadOutput("The AI reply did not match the expected format")
 
@@ -232,15 +235,17 @@ def test_scoring_failure_keeps_real_extraction_warning(client, score_session, db
     db.commit()
 
     score_session(sid)
-    assert _load(sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
+    assert _load(engine, sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
     with Session(engine) as s:  # a second failed run doesn't repeat the warning
         s.get(ScreeningSession, sid).status = "processing"
         s.commit()
     score_session(sid)
-    assert _load(sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
+    assert _load(engine, sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
 
 
-def test_successful_score_clears_stale_failure_warning(client, score_session, db, make_session, monkeypatch):
+def test_successful_score_clears_stale_failure_warning(
+    client, engine, score_session, db, make_session, monkeypatch
+):
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
@@ -253,7 +258,7 @@ def test_successful_score_clears_stale_failure_warning(client, score_session, db
 
     score_session(sid)
 
-    _, cands = _load(sid)
+    _, cands = _load(engine, sid)
     assert all(c.processed_at is not None for c in cands.values())
     assert all(c.extraction_warning is None for c in cands.values())
 

@@ -36,10 +36,8 @@ def test_legacy_schema_gets_new_columns(client, monkeypatch):
     con.commit()
     con.close()
 
-    from app.db import engine as db_engine
-
     fresh = make_engine(f"sqlite:///{path}")
-    monkeypatch.setattr(db_engine, "engine", fresh)
+    monkeypatch.setattr(client.app.state, "engine", fresh)
     upgrade_database(fresh)  # same startup logic, on the legacy DB
 
     cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(candidates)")}
@@ -47,7 +45,7 @@ def test_legacy_schema_gets_new_columns(client, monkeypatch):
     session_cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(screening_sessions)")}
     assert {"blind_mode", "insights_json"} <= session_cols, session_cols
 
-    # The API reads through app.db.engine.engine, so it now serves the legacy DB
+    # The API reads through app.state.engine, so it now serves the legacy DB
     r = client.get("/api/screening/legacy-1")
     assert r.status_code == 200, r.text
     assert r.json()["blind_mode"] is False

@@ -1,6 +1,5 @@
 from sqlmodel import Session
 
-from app.db.engine import engine
 from app.db.tables import Candidate, ScreeningSession
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
@@ -35,14 +34,14 @@ def _patch_scoring(monkeypatch):
     monkeypatch.setattr(scoring, "score_resume", fake)
 
 
-def _session(sid):
+def _session(engine, sid):
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
         s.expunge_all()
         return sess
 
 
-def test_insights_saved(client, score_session, db, make_session, monkeypatch, fake_llm):
+def test_insights_saved(client, engine, score_session, db, make_session, monkeypatch, fake_llm):
     _patch_scoring(monkeypatch)
     fake_llm(lambda system, user: dict(INSIGHTS))
     sid = _seed(db, make_session)
@@ -51,12 +50,12 @@ def test_insights_saved(client, score_session, db, make_session, monkeypatch, fa
     results = client.get(f"/api/screening/{sid}/results").json()
     assert results["insights"]["summary"]
     assert results["insights"]["common_gaps"] == ["cloud"]
-    sess = _session(sid)
+    sess = _session(engine, sid)
     assert sess.total_input_tokens == 3 * 10 + 10  # insights usage included
 
 
 def test_insights_failure_is_non_fatal(
-    client, score_session, db, make_session, monkeypatch, fake_llm, caplog
+    client, engine, score_session, db, make_session, monkeypatch, fake_llm, caplog
 ):
     _patch_scoring(monkeypatch)
 
@@ -73,7 +72,7 @@ def test_insights_failure_is_non_fatal(
     assert "Pool insights failed" in logged and "RuntimeError" in logged
     assert SECRET not in logged and "RAW-MODEL-OUTPUT" not in logged
 
-    assert _session(sid).status == "completed"
+    assert _session(engine, sid).status == "completed"
     assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}
 
 
@@ -101,7 +100,9 @@ def test_insights_payload_has_no_resume_text(client, score_session, db, make_ses
     assert "no cloud experience" in prompt
 
 
-def test_no_scored_candidates_skips_insights(client, score_session, db, make_session, monkeypatch, fake_llm):
+def test_no_scored_candidates_skips_insights(
+    client, engine, score_session, db, make_session, monkeypatch, fake_llm
+):
     async def fail(provider, text, criteria):
         raise RuntimeError("x")
 
@@ -110,12 +111,14 @@ def test_no_scored_candidates_skips_insights(client, score_session, db, make_ses
     sid = _seed(db, make_session, 2)
     score_session(sid)
     assert len(fake.calls) == 0
-    assert _session(sid).status == "completed"
+    assert _session(engine, sid).status == "completed"
 
 
-def test_batch_without_insights_patch_still_completes(client, score_session, db, make_session, monkeypatch):
+def test_batch_without_insights_patch_still_completes(
+    client, engine, score_session, db, make_session, monkeypatch
+):
     _patch_scoring(monkeypatch)  # insights hits the suite-wide LLM guard and fails harmlessly
     sid = _seed(db, make_session)
     score_session(sid)
-    assert _session(sid).status == "completed"
+    assert _session(engine, sid).status == "completed"
     assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}

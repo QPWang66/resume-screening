@@ -1,7 +1,5 @@
 from sqlmodel import Session
 
-from app.config import settings
-from app.db.engine import engine
 from app.db.tables import Candidate
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
@@ -35,7 +33,7 @@ def _scored_session(db, make_session, monkeypatch, score_session, fake_llm):
     return sid
 
 
-def test_stamp_saved_and_exported(client, score_session, fake_llm, db, make_session, monkeypatch):
+def test_stamp_saved_and_exported(client, engine, score_session, fake_llm, db, make_session, monkeypatch):
     sid = _scored_session(db, make_session, monkeypatch, score_session, fake_llm)
     with Session(engine) as s:
         c = s.query(Candidate).filter(Candidate.session_id == sid).one()
@@ -51,14 +49,14 @@ def test_stamp_saved_and_exported(client, score_session, fake_llm, db, make_sess
     assert detail["scored_criteria_version"] == 3
 
 
-def test_pricing_null_when_unset(client, db, make_session, monkeypatch):
+def test_pricing_null_when_unset(client, settings, db, make_session, monkeypatch):
     monkeypatch.setattr(settings, "LLM_PRICE_INPUT_PER_MTOK", None)
     monkeypatch.setattr(settings, "LLM_PRICE_OUTPUT_PER_MTOK", 15.0)
     sid = make_session(db)
     assert client.get(f"/api/screening/{sid}/results").json()["session"]["pricing"] is None
 
 
-def test_pricing_from_settings(client, db, make_session, monkeypatch):
+def test_pricing_from_settings(client, settings, db, make_session, monkeypatch):
     monkeypatch.setattr(settings, "LLM_PRICE_INPUT_PER_MTOK", 3.0)
     monkeypatch.setattr(settings, "LLM_PRICE_OUTPUT_PER_MTOK", 15.0)
     monkeypatch.setattr(settings, "LLM_PRICE_CACHE_WRITE_PER_MTOK", None)

@@ -1,4 +1,6 @@
-from typing import Literal
+"""The LLM settings dialog: provider, model, key; model lists; provider health."""
+
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -11,13 +13,13 @@ router = APIRouter(prefix="/config", tags=["config"])
 
 
 @router.get("/llm", response_model=dict)
-async def get_llm_config(llm: LLMRegistry = Depends(get_llm)):
-    """Get current LLM configuration."""
+def get_llm_config(llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
+    """Current LLM configuration (the key masked)."""
     return llm.public_config()
 
 
 @router.post("/llm", response_model=dict)
-async def update_llm_config(config: LLMConfig, llm: LLMRegistry = Depends(get_llm)):
+def update_llm_config(config: LLMConfig, llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
     """Update LLM configuration (remembered across restarts)."""
     try:
         llm.configure(config)
@@ -31,7 +33,7 @@ async def list_llm_models(
     provider: Literal["openai", "anthropic"] | None = None,
     base_url: str | None = None,
     llm: LLMRegistry = Depends(get_llm),
-):
+) -> list[str]:
     """List models for the given provider (defaults to the active one), without saving anything."""
     if not provider:
         try:
@@ -43,6 +45,6 @@ async def list_llm_models(
 
 
 @router.get("/llm/status", response_model=dict)
-async def get_llm_status(llm: LLMRegistry = Depends(get_llm)):
+async def get_llm_status(llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
     """Check LLM provider health status."""
     return (await llm.health()).model_dump(exclude_none=True)

@@ -3,7 +3,6 @@ from datetime import UTC, datetime
 
 from sqlmodel import select
 
-from app.config import settings
 from app.db.tables import Candidate
 
 # Extractor treats text under 50 chars as empty, so test resumes need some length
@@ -74,7 +73,7 @@ def test_fingerprint():
     assert text_fingerprint("Hello  World") == text_fingerprint("hello\nworld")
 
 
-def test_legacy_row_still_served(client, db, make_session):
+def test_legacy_row_still_served(client, settings, db, make_session):
     sid = make_session(db)
     c = Candidate(session_id=sid, filename="old.pdf", original_text="x", stored_filename=None)
     db.add(c)

@@ -1,6 +1,7 @@
 """Reading sessions and results, and the reviewer's own input (decision, notes)."""
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlmodel import Session
@@ -18,11 +19,25 @@ from app.api.schemas import (
     SkippedRow,
 )
 from app.core.config import Settings
+from app.domain.errors import NotFound
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
 from app.domain.titles import session_title
 from app.repositories.candidates import CandidateRepository
 from app.repositories.sessions import SessionRepository
+from app.services.export import results_csv
+from app.services.report import render_shortlist_html
+
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@dataclass(frozen=True)
+class ResumeFile:
+    """A candidate's original upload, as stored."""
+
+    path: Path
+    filename: str
+    media_type: str
 
 
 class ReviewService:
@@ -152,6 +167,24 @@ class ReviewService:
         self.db.add(c)
         self.db.commit()
         return ReviewState(id=c.id, decision=c.decision, notes=c.notes)
+
+    def export_csv(self, sid: str) -> str:
+        """Results as CSV, ranked like the results screen."""
+        self.sessions.get(sid)
+        return results_csv(self.candidates.list_ranked(sid))
+
+    def shortlist_report(self, sid: str) -> str:
+        """One-page printable shortlist (HTML) for the hiring manager."""
+        s = self.sessions.get(sid)
+        return render_shortlist_html(s, self.candidates.list_for_session(sid))
+
+    def resume_file(self, sid: str, cid: str, upload_dir: Path) -> ResumeFile:
+        c = self.candidates.get_in_session(sid, cid)
+        path = upload_dir / sid / (c.stored_filename or c.filename)
+        if not path.exists():
+            raise NotFound("Resume file not found")
+        media_type = DOCX_MEDIA_TYPE if c.filename.lower().endswith(".docx") else "application/pdf"
+        return ResumeFile(path, c.filename, media_type)
 
     def _pricing(self) -> Pricing | None:
         st = self.settings

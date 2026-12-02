@@ -10,10 +10,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "LOG", "G"]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Query"]
 
 [tool.ruff.lint.per-file-ignores]
-# Blocking os.path/open inside async endpoints; rewriting to threads changes behaviour (revisit in API refactor)
-"app/api/*.py" = ["ASYNC230", "ASYNC240"]
-# Late imports are deliberate (avoid circular imports / load order)
-"app/main.py" = ["E402"]
 # Prompt templates: long lines and blank-line whitespace are part of the prompt text
 "app/llm/prompts/*.py" = ["E501", "W293"]
 # Inline CSS/HTML and a long stop-word list; wrapping hurts readability
@@ -28,7 +24,17 @@ plugins = ["pydantic.mypy"]
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["app.domain.*", "app.llm.*", "app.repositories.*", "app.services.*", "app.workers.*"]
+module = [
+    "app.api.*",
+    "app.core.*",
+    "app.db.*",
+    "app.domain.*",
+    "app.llm.*",
+    "app.main",
+    "app.repositories.*",
+    "app.services.*",
+    "app.workers.*",
+]
 strict = true
 
 [[tool.mypy.overrides]]

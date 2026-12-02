@@ -117,7 +117,7 @@ def test_upload_checks_session_before_reading_any_file(db, make_session, tmp_pat
 
 
 def test_upload_route_reads_nothing_for_unknown_or_busy_session(client, db, make_session, monkeypatch):
-    from app.api import screening as screening_api
+    from app.api.routes import candidates as candidates_routes
 
     reads = []
 
@@ -125,7 +125,7 @@ def test_upload_route_reads_nothing_for_unknown_or_busy_session(client, db, make
         reads.append(filename)
         return IncomingFile(filename, content)
 
-    monkeypatch.setattr(screening_api, "IncomingFile", spy)
+    monkeypatch.setattr(candidates_routes, "IncomingFile", spy)
     files = [("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))]
     assert client.post("/api/screening/nope/upload", files=files).status_code == 404
     busy = make_session(db, status=SessionStatus.QUEUED)

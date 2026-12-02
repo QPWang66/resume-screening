@@ -18,8 +18,6 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
-from app.config import settings  # noqa: E402
-from app.db.engine import engine  # noqa: E402
 from app.db.tables import Job, ScreeningSession  # noqa: E402
 from app.domain.enums import JobStatus  # noqa: E402
 from app.domain.usage import TokenUsage  # noqa: E402
@@ -40,7 +38,19 @@ def client():
 
 
 @pytest.fixture
-def score_session(llm_registry):
+def engine(client):
+    """The app's engine, created by the lifespan."""
+    return client.app.state.engine
+
+
+@pytest.fixture
+def settings(client):
+    """The app's settings; tests may monkeypatch attributes on it."""
+    return client.app.state.settings
+
+
+@pytest.fixture
+def score_session(llm_registry, engine, settings):
     """`score_session(sid, concurrency=...)` scores one session as its job would, without the worker:
     a running job row, `ScoringRunner.run`, then the job closed (so a later run may start)."""
 
@@ -66,7 +76,7 @@ def run_jobs(client):
 
 
 @pytest.fixture
-def db():
+def db(engine):
     with Session(engine) as s:
         yield s
 
