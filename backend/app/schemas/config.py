@@ -1,5 +1,6 @@
+from typing import Literal
+
 from pydantic import BaseModel, field_validator
-from typing import Optional, Literal
 
 # Model families this app refuses to use (matched as a substring of the model ID)
 BLOCKED_MODEL_KEYWORDS = ("fable",)
@@ -12,8 +13,8 @@ def is_blocked_model(model: str) -> bool:
 class LLMConfig(BaseModel):
     provider: Literal["openai", "anthropic"]
     model: str
-    base_url: Optional[str] = None
-    api_key: Optional[str] = None
+    base_url: str | None = None
+    api_key: str | None = None
 
     @field_validator("model")
     @classmethod
@@ -24,6 +25,6 @@ class LLMConfig(BaseModel):
 
     @field_validator("api_key")
     @classmethod
-    def strip_key(cls, v: Optional[str]) -> Optional[str]:
+    def strip_key(cls, v: str | None) -> str | None:
         # Copy-pasted keys often carry a space or newline, which the API rejects as invalid
         return v.strip() or None if v else v

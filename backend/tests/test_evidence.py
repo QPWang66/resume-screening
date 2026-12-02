@@ -1,5 +1,6 @@
-import pytest
 import json
+
+import pytest
 
 from app.models.candidate import Candidate
 from app.services.evidence import unverified_quotes
@@ -38,9 +39,11 @@ def test_api_returns_unverified(client, db, make_session):
         session_id=sid,
         filename="a.pdf",
         original_text="Built SQL dashboards for the finance team",
-        category_scores_json=json.dumps({
-            "sql": {"score": 70, "evidence": ["Built SQL dashboards", "Led a team of 40 engineers"]},
-        }),
+        category_scores_json=json.dumps(
+            {
+                "sql": {"score": 70, "evidence": ["Built SQL dashboards", "Led a team of 40 engineers"]},
+            }
+        ),
     )
     db.add(c)
     db.commit()
@@ -64,9 +67,13 @@ def test_ellipsis_quote_with_missing_fragment_is_flagged():
 
 
 def test_absence_statements_are_not_flagged():
-    for q in ("No explicit evidence of Kubernetes", "Not mentioned in the resume at all",
-              "None found for this criterion", "N/A for this requirement here",
-              "Kubernetes experience is not specified anywhere"):
+    for q in (
+        "No explicit evidence of Kubernetes",
+        "Not mentioned in the resume at all",
+        "None found for this criterion",
+        "N/A for this requirement here",
+        "Kubernetes experience is not specified anywhere",
+    ):
         assert unverified_quotes(RESUME, {"a": {"evidence": [q]}}) == [], q
 
 
@@ -77,13 +84,16 @@ def test_quote_across_bullet_glyph_is_not_flagged():
     assert unverified_quotes(RESUME, {"a": {"evidence": [q2]}}) == []
 
 
-@pytest.mark.parametrize("quote,resume", [
-    ("two-tower neural network, utilizing", "Built a two-tower neural network , utilizing embeddings"),
-    ("training speed by 120%", "Improved training speed by 120 % on GPUs"),
-    ("Long Short-Term Memory", "Used Long Short-T erm Memory models"),
-    ("React-based front end, FastAPI backend, and", "A React-based front end, F astAPIbackend, and a DB"),
-    ("Courses: Machine Learning", "Courses : Machine Learning, Statistics"),
-    ("integrating multi-modal data sources", "Worked on integrating\nmulti-modal data sources daily"),
-])
+@pytest.mark.parametrize(
+    "quote,resume",
+    [
+        ("two-tower neural network, utilizing", "Built a two-tower neural network , utilizing embeddings"),
+        ("training speed by 120%", "Improved training speed by 120 % on GPUs"),
+        ("Long Short-Term Memory", "Used Long Short-T erm Memory models"),
+        ("React-based front end, FastAPI backend, and", "A React-based front end, F astAPIbackend, and a DB"),
+        ("Courses: Machine Learning", "Courses : Machine Learning, Statistics"),
+        ("integrating multi-modal data sources", "Worked on integrating\nmulti-modal data sources daily"),
+    ],
+)
 def test_pdf_spacing_artefacts_are_not_flagged(quote, resume):
     assert unverified_quotes(resume, {"a": {"evidence": [quote]}}) == []

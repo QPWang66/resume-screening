@@ -47,12 +47,19 @@ def test_import_past_unknown_session(client):
 
 def test_import_past_drops_scoring_failure_warning(client, db, make_session):
     from app.services.batch_processor import SCORING_FAILED_WARNING
+
     for old in db.exec(select(Candidate)).all():
         db.delete(old)
     db.commit()
     src, dst = make_session(db), make_session(db)
-    db.add(Candidate(session_id=src, filename="a.pdf", original_text=LONG,
-                     extraction_warning=f"OCR used {SCORING_FAILED_WARNING}"))
+    db.add(
+        Candidate(
+            session_id=src,
+            filename="a.pdf",
+            original_text=LONG,
+            extraction_warning=f"OCR used {SCORING_FAILED_WARNING}",
+        )
+    )
     db.commit()
 
     assert client.post(f"/api/screening/{dst}/import-past").json()["imported"] == 1

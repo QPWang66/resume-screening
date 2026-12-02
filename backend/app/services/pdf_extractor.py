@@ -1,9 +1,9 @@
-import pypdf
 import io
 import logging
-import tempfile
 import os
 import platform
+
+import pypdf
 
 logger = logging.getLogger(__name__)
 
@@ -12,8 +12,8 @@ OCR_AVAILABLE = False
 POPPLER_PATH = None
 
 try:
-    from pdf2image import convert_from_bytes
     import pytesseract
+    from pdf2image import convert_from_bytes
 
     # Configure Tesseract path for Windows
     if platform.system() == "Windows":
@@ -114,7 +114,7 @@ def extract_text_from_pdf(file_content: bytes) -> tuple[str, str | None]:
 
         except Exception as e:
             logger.error(f"OCR extraction failed: {e}")
-            warning = f"OCR failed: {str(e)}"
+            warning = f"OCR failed: {e!s}"
             return text if text else "", warning
     else:
         # OCR not available
@@ -136,6 +136,7 @@ def extract_text_simple(file_content: bytes) -> str:
 def extract_text_from_docx(file_content: bytes) -> tuple[str, str | None]:
     """Extract text from a Word .docx file, including tables (common in resume templates)."""
     import docx
+
     try:
         doc = docx.Document(io.BytesIO(file_content))
     except Exception as e:

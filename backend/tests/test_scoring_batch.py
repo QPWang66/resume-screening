@@ -9,11 +9,22 @@ from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services import batch_processor
 
-USAGE = {"input_tokens": 10, "output_tokens": 5,
-         "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-RESULT = {"passed_dealbreakers": True, "rejection_reason": None, "final_score": 80,
-          "one_liner": "ok", "category_scores": {}, "strengths": [], "concerns": [],
-          "highlights": []}
+USAGE = {
+    "input_tokens": 10,
+    "output_tokens": 5,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+}
+RESULT = {
+    "passed_dealbreakers": True,
+    "rejection_reason": None,
+    "final_score": 80,
+    "one_liner": "ok",
+    "category_scores": {},
+    "strengths": [],
+    "concerns": [],
+    "highlights": [],
+}
 
 
 def _seed(db, make_session, n):
@@ -110,6 +121,7 @@ def test_failed_scoring_is_visible_in_results(client, db, make_session, monkeypa
 
 def test_reprocess_clears_stale_ai_output(client, db, make_session, monkeypatch):
     from app.api import screening as screening_api
+
     monkeypatch.setattr(screening_api, "process_session_background", lambda sid: None)
 
     async def fake(text, criteria):
@@ -184,4 +196,5 @@ def test_background_task_runs_on_server_loop():
     # A sync wrapper using asyncio.run in a worker thread hangs forever on real servers:
     # the shared async LLM client's pooled connections belong to the server's loop.
     import inspect
+
     assert inspect.iscoroutinefunction(batch_processor.process_session_background)

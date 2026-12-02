@@ -1,16 +1,18 @@
-from sqlmodel import SQLModel, create_engine, Session
+from sqlmodel import Session, SQLModel, create_engine
+
 from app.config import settings
 
 # Import all models to ensure SQLModel relationships resolve correctly
 # This must happen before create_db_and_tables() is called
-from app.models import ScreeningSession, CriteriaConversation, Candidate
 
 # check_same_thread=False is needed for SQLite
 engine = create_engine(settings.DATABASE_URL, connect_args={"check_same_thread": False})
 
+
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
     _add_missing_columns()
+
 
 def _add_missing_columns():
     # ponytail: create_all never alters existing tables; add new nullable columns by hand.
@@ -22,6 +24,7 @@ def _add_missing_columns():
                 if col.name not in existing:
                     col_type = col.type.compile(engine.dialect)
                     conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col_type}")
+
 
 def get_session():
     with Session(engine) as session:

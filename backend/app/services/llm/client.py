@@ -1,10 +1,11 @@
-import os
-from pathlib import Path
-from anthropic import AsyncAnthropic
-from openai import AsyncOpenAI
-from app.config import settings
 import json
 import logging
+from pathlib import Path
+
+from anthropic import AsyncAnthropic
+from openai import AsyncOpenAI
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class LLMClient:
             provider=settings.LLM_PROVIDER,
             model=settings.LLM_MODEL,
             base_url=settings.LLM_BASE_URL,
-            api_key=settings.ANTHROPIC_API_KEY
+            api_key=settings.ANTHROPIC_API_KEY,
         )
         self.configure(initial_config)
 
@@ -47,8 +48,8 @@ class LLMClient:
         self.model = config.model
         self.base_url = config.base_url
         self.api_key = config.api_key
-        self.client = None # Reset client
-        
+        self.client = None  # Reset client
+
         logger.info(f"Reconfiguring LLM Client: Provider={self.provider}, Model={self.model}")
 
         if self.provider == "anthropic":
@@ -56,7 +57,7 @@ class LLMClient:
                 logger.info("No Anthropic API key yet; the app asks for one on first run.")
             else:
                 self.client = AsyncAnthropic(api_key=self.api_key)
-        
+
         elif self.provider == "openai":
             # For Ollama or other local LLMs
             if not self.base_url:
@@ -72,14 +73,14 @@ class LLMClient:
             "provider": self.provider,
             "model": self.model,
             "base_url": self.base_url,
-            "api_key": "***" if self.api_key else None
+            "api_key": "***" if self.api_key else None,
         }
 
     async def list_models(self) -> list[str]:
         """Lists available models if supported by the provider."""
         if not self.client:
             return []
-            
+
         try:
             # Both SDKs expose models.list(), so the list is never stale
             response = await self.client.models.list()
@@ -87,14 +88,14 @@ class LLMClient:
         except Exception as e:
             logger.error(f"Failed to list models: {e}")
             return []
-        
+
         return []
 
     async def check_health(self) -> dict:
         """Pings the LLM provider to ensure connectivity."""
         if not self.client:
             return {"status": "offline", "provider": self.provider, "error": "Client not initialized"}
-        
+
         target_model = self.model
         try:
             # Listing models is free and verifies connectivity + API key
@@ -104,11 +105,7 @@ class LLMClient:
             return {"status": "offline", "provider": self.provider, "error": str(e)}
 
     async def generate_json(
-        self,
-        system: str,
-        user: str,
-        model: str = None,
-        use_cache: bool = False
+        self, system: str, user: str, model: str = None, use_cache: bool = False
     ) -> tuple[dict, dict]:
         """
         Generate JSON response from LLM.
@@ -135,7 +132,7 @@ class LLMClient:
             "output_tokens": 0,
             "cache_creation_input_tokens": 0,
             "cache_read_input_tokens": 0,
-            "model": target_model
+            "model": target_model,
         }
 
         try:
@@ -146,16 +143,8 @@ class LLMClient:
                     message = await self.client.messages.create(
                         model=target_model,
                         max_tokens=16000,
-                        system=[
-                            {
-                                "type": "text",
-                                "text": system,
-                                "cache_control": {"type": "ephemeral"}
-                            }
-                        ],
-                        messages=[
-                            {"role": "user", "content": user}
-                        ]
+                        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                        messages=[{"role": "user", "content": user}],
                     )
                 else:
                     # Standard call without caching
@@ -163,9 +152,7 @@ class LLMClient:
                         model=target_model,
                         max_tokens=16000,
                         system=system,
-                        messages=[
-                            {"role": "user", "content": user}
-                        ]
+                        messages=[{"role": "user", "content": user}],
                     )
 
                 # Current Claude models think by default, so the reply can start with a
@@ -175,20 +162,18 @@ class LLMClient:
                 usage = {
                     "input_tokens": message.usage.input_tokens,
                     "output_tokens": message.usage.output_tokens,
-                    "cache_creation_input_tokens": getattr(message.usage, 'cache_creation_input_tokens', 0) or 0,
-                    "cache_read_input_tokens": getattr(message.usage, 'cache_read_input_tokens', 0) or 0,
-                    "model": target_model
+                    "cache_creation_input_tokens": getattr(message.usage, "cache_creation_input_tokens", 0)
+                    or 0,
+                    "cache_read_input_tokens": getattr(message.usage, "cache_read_input_tokens", 0) or 0,
+                    "model": target_model,
                 }
 
             elif self.provider == "openai":
                 response = await self.client.chat.completions.create(
                     model=target_model,
-                    messages=[
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": user}
-                    ],
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
                     temperature=0,
-                    response_format={"type": "json_object"}
+                    response_format={"type": "json_object"},
                 )
                 content = response.choices[0].message.content
                 usage = {
@@ -196,7 +181,7 @@ class LLMClient:
                     "output_tokens": response.usage.completion_tokens if response.usage else 0,
                     "cache_creation_input_tokens": 0,  # Not supported by OpenAI/Ollama
                     "cache_read_input_tokens": 0,
-                    "model": target_model
+                    "model": target_model,
                 }
 
             # Extract JSON from response if needed (Ollama json_object mode usually returns raw JSON)
@@ -218,5 +203,6 @@ class LLMClient:
         except Exception as e:
             logger.error(f"LLM Error ({self.provider}): {e}")
             raise e
+
 
 llm_client = LLMClient()

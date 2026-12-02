@@ -7,8 +7,16 @@ from app.models.candidate import Candidate
 from app.services import batch_processor
 from app.services.redact import redact_pii
 
-SCORE = {"passed_dealbreakers": True, "rejection_reason": None, "final_score": 80,
-         "one_liner": "ok", "category_scores": {}, "strengths": [], "concerns": [], "highlights": []}
+SCORE = {
+    "passed_dealbreakers": True,
+    "rejection_reason": None,
+    "final_score": 80,
+    "one_liner": "ok",
+    "category_scores": {},
+    "strengths": [],
+    "concerns": [],
+    "highlights": [],
+}
 
 
 def test_redacts_contact():
@@ -41,8 +49,11 @@ def test_name_words_replaced_later_and_urls():
 def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
     fake = fake_llm(lambda system, user: dict(SCORE))
     sid = make_session(db, status="processing", blind_mode=True, criteria_json="{}")
-    db.add(Candidate(session_id=sid, filename="a.docx",
-                     original_text="Jane Doe\njane.doe@x.com\nPython developer"))
+    db.add(
+        Candidate(
+            session_id=sid, filename="a.docx", original_text="Jane Doe\njane.doe@x.com\nPython developer"
+        )
+    )
     db.commit()
     asyncio.run(batch_processor._process_session_async(sid))
     db.expire_all()
@@ -55,18 +66,20 @@ def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
     assert "jane.doe@x.com" in cand.original_text
 
 
-
-@pytest.mark.parametrize("text,gone", [
-    ("JANE DOE\nToronto, ON | jane@x.com", ["JANE", "DOE", "jane"]),
-    ("José García\nMadrid", ["José", "García"]),
-    ("Zoë Smith", ["Zoë", "Smith"]),
-    ("Jane Doe, P.Eng.\nCalgary", ["Jane", "Doe", "P.Eng"]),
-    ("Dr. Jane Doe", ["Jane", "Doe"]),
-    ("Jane van der Berg", ["Jane", "Berg"]),
-    ("Curriculum Vitae\nJane Doe\nToronto", ["Jane", "Doe"]),
-    ("Senior Software Engineer\nJane Doe", ["Jane", "Doe"]),
-    ("Jane Doe\nJANE DOE built the API", ["Jane", "JANE", "Doe", "DOE"]),
-])
+@pytest.mark.parametrize(
+    "text,gone",
+    [
+        ("JANE DOE\nToronto, ON | jane@x.com", ["JANE", "DOE", "jane"]),
+        ("José García\nMadrid", ["José", "García"]),
+        ("Zoë Smith", ["Zoë", "Smith"]),
+        ("Jane Doe, P.Eng.\nCalgary", ["Jane", "Doe", "P.Eng"]),
+        ("Dr. Jane Doe", ["Jane", "Doe"]),
+        ("Jane van der Berg", ["Jane", "Berg"]),
+        ("Curriculum Vitae\nJane Doe\nToronto", ["Jane", "Doe"]),
+        ("Senior Software Engineer\nJane Doe", ["Jane", "Doe"]),
+        ("Jane Doe\nJANE DOE built the API", ["Jane", "JANE", "Doe", "DOE"]),
+    ],
+)
 def test_name_variants(text, gone):
     out = redact_pii(text)
     for g in gone:
@@ -91,10 +104,14 @@ def test_real_phones(text):
 
 def test_blind_detail_evidence_uses_redacted_text(client, db, make_session):
     sid = make_session(db, blind_mode=True)
-    c = Candidate(session_id=sid, filename="a.pdf",
-                  original_text="Jane Doe\nJane Doe led the migration of 40 services",
-                  category_scores_json=json.dumps({"x": {"score": 80,
-                      "evidence": ["[NAME] led the migration of 40 services"]}}))
+    c = Candidate(
+        session_id=sid,
+        filename="a.pdf",
+        original_text="Jane Doe\nJane Doe led the migration of 40 services",
+        category_scores_json=json.dumps(
+            {"x": {"score": 80, "evidence": ["[NAME] led the migration of 40 services"]}}
+        ),
+    )
     db.add(c)
     db.commit()
     r = client.get(f"/api/screening/{sid}/candidate/{c.id}").json()

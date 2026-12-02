@@ -1,9 +1,10 @@
 """Shared pytest fixtures. Env vars are set before `app` is imported."""
+
 import io
 import os
 import sys
 import tempfile
-from typing import Callable
+from collections.abc import Callable
 
 _tmp = tempfile.mkdtemp(prefix="resume-screener-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'test.db')}"
@@ -15,8 +16,8 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
-from app.main import app  # noqa: E402
 from app.database import engine  # noqa: E402
+from app.main import app  # noqa: E402
 from app.models import ScreeningSession  # noqa: E402
 
 
@@ -41,6 +42,7 @@ def make_session():
         db.add(s)
         db.commit()
         return s.id
+
     return _make
 
 
@@ -60,6 +62,7 @@ def make_docx():
         buf = io.BytesIO()
         d.save(buf)
         return buf.getvalue()
+
     return _make
 
 
@@ -77,8 +80,12 @@ class FakeLLM:
             assert self._i < len(self.responses), "fake_llm responses exhausted"
             payload = self.responses[self._i]
             self._i += 1
-        usage = {"input_tokens": 10, "output_tokens": 5,
-                 "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+        usage = {
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+        }
         return payload, usage
 
 
@@ -88,6 +95,7 @@ def fake_llm(monkeypatch):
         fake = FakeLLM(responses)
         monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", fake.generate_json)
         return fake
+
     return _install
 
 
@@ -95,4 +103,5 @@ def fake_llm(monkeypatch):
 def _block_real_llm(monkeypatch):
     async def _blocked(*a, **kw):
         raise RuntimeError("Real LLM call in tests - patch generate_json or use fake_llm")
+
     monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", _blocked)

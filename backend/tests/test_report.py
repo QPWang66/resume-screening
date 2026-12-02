@@ -1,14 +1,19 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.models.candidate import Candidate
 
 
 def _cand(sid, name, score, decision=None, qualified=True, **kw):
     return Candidate(
-        session_id=sid, filename=name, final_score=score, decision=decision,
-        passed_dealbreakers=qualified, one_liner="a liner",
-        processed_at=datetime.now(timezone.utc), **kw,
+        session_id=sid,
+        filename=name,
+        final_score=score,
+        decision=decision,
+        passed_dealbreakers=qualified,
+        one_liner="a liner",
+        processed_at=datetime.now(UTC),
+        **kw,
     )
 
 
@@ -21,13 +26,23 @@ def _get(client, sid):
 
 def test_report_lists_shortlisted_only(client, db, make_session):
     sid = make_session(db, title="Data Engineer", total_resumes=3, qualified_count=3)
-    db.add_all([
-        _cand(sid, "alice.pdf", 90, "shortlist", highlights_json=json.dumps(["h1", "h2", "h3", "h4"]),
-              concerns_json=json.dumps(["c1", "c2", "c3", "c4"]), notes="strong",
-              scored_model="anthropic:m1", scored_criteria_version=2),
-        _cand(sid, "bravo.pdf", 80, "maybe"),
-        _cand(sid, "charlie.docx", 70, None),
-    ])
+    db.add_all(
+        [
+            _cand(
+                sid,
+                "alice.pdf",
+                90,
+                "shortlist",
+                highlights_json=json.dumps(["h1", "h2", "h3", "h4"]),
+                concerns_json=json.dumps(["c1", "c2", "c3", "c4"]),
+                notes="strong",
+                scored_model="anthropic:m1",
+                scored_criteria_version=2,
+            ),
+            _cand(sid, "bravo.pdf", 80, "maybe"),
+            _cand(sid, "charlie.docx", 70, None),
+        ]
+    )
     db.commit()
     html = _get(client, sid)
     assert "alice" in html and "bravo" not in html and "charlie" not in html
@@ -42,10 +57,14 @@ def test_report_lists_shortlisted_only(client, db, make_session):
 
 def test_report_fallback_top_n(client, db, make_session):
     sid = make_session(db, keep_count=2)
-    db.add_all([
-        _cand(sid, "lima.pdf", 50), _cand(sid, "tango.pdf", 95), _cand(sid, "mike.pdf", 80),
-        _cand(sid, "delta.pdf", 99, qualified=False),
-    ])
+    db.add_all(
+        [
+            _cand(sid, "lima.pdf", 50),
+            _cand(sid, "tango.pdf", 95),
+            _cand(sid, "mike.pdf", 80),
+            _cand(sid, "delta.pdf", 99, qualified=False),
+        ]
+    )
     db.commit()
     html = _get(client, sid)
     assert "No one is shortlisted yet, so this shows the top 2 qualified candidates by score." in html
@@ -62,8 +81,17 @@ def test_report_empty(client, db, make_session):
 
 def test_report_escapes_html(client, db, make_session):
     sid = make_session(db, title="<b>T</b>")
-    db.add(_cand(sid, "x.pdf", 90, "shortlist", notes="<script>alert(1)</script>",
-                 scored_model="<i>m</i>", scored_criteria_version=1))
+    db.add(
+        _cand(
+            sid,
+            "x.pdf",
+            90,
+            "shortlist",
+            notes="<script>alert(1)</script>",
+            scored_model="<i>m</i>",
+            scored_criteria_version=1,
+        )
+    )
     db.commit()
     html = _get(client, sid)
     assert "&lt;script&gt;" in html

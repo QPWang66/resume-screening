@@ -1,6 +1,7 @@
-from app.services.llm.client import llm_client
-from app.prompts.pool_insights import POOL_INSIGHTS_SYSTEM, POOL_INSIGHTS_USER_TEMPLATE
 import json
+
+from app.prompts.pool_insights import POOL_INSIGHTS_SYSTEM, POOL_INSIGHTS_USER_TEMPLATE
+from app.services.llm.client import llm_client
 
 
 def _str_list(value, limit: int) -> list[str]:

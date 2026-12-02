@@ -1,16 +1,18 @@
-from sqlmodel import Session
-from app.database import engine
-from app.config import settings
-from app.models.session import ScreeningSession
-from app.models.candidate import Candidate
-from app.services.llm.scoring import score_resume
-from app.services.llm.insights import generate_pool_insights
-from app.services.llm.client import llm_client
-from app.services.redact import redact_pii
-import json
 import asyncio
+import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from sqlmodel import Session
+
+from app.config import settings
+from app.database import engine
+from app.models.candidate import Candidate
+from app.models.session import ScreeningSession
+from app.services.llm.client import llm_client
+from app.services.llm.insights import generate_pool_insights
+from app.services.llm.scoring import score_resume
+from app.services.redact import redact_pii
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +104,8 @@ async def _process_session_async(session_id: str):
         blind = bool(session.blind_mode)
         tasks = [
             score_one(c.id, redact_pii(c.original_text) if blind else c.original_text)
-            for c in candidates if c.original_text
+            for c in candidates
+            if c.original_text
         ]
 
         async def results():
@@ -128,7 +131,7 @@ async def _process_session_async(session_id: str):
                     candidate.strengths_json = json.dumps(result.get("strengths"))
                     candidate.concerns_json = json.dumps(result.get("concerns"))
                     candidate.highlights_json = json.dumps(result.get("highlights"))
-                    candidate.processed_at = datetime.now(timezone.utc)
+                    candidate.processed_at = datetime.now(UTC)
                     candidate.scored_model = scored_model
                     candidate.scored_criteria_version = scored_criteria_version
                     clear_scoring_failed(candidate)

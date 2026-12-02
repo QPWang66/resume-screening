@@ -1,33 +1,48 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
-from sqlmodel import Session, select, func
-from typing import List
-from datetime import datetime, timezone
 import json
-import re
 import logging
 import os
+import re
 import shutil
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from sqlmodel import Session, func, select
+
 from app.config import settings
 from app.database import get_session
-from app.models.session import ScreeningSession, CriteriaConversation
 from app.models.candidate import Candidate
+from app.models.session import CriteriaConversation, ScreeningSession
 from app.schemas.common import (
-    SessionCreate, SessionResponse, CriteriaRefinementRequest, CriteriaRefinementResponse,
-    CandidateResponse, CandidateDetailResponse, CandidateReviewUpdate
+    CandidateDetailResponse,
+    CandidateReviewUpdate,
+    CriteriaRefinementRequest,
+    CriteriaRefinementResponse,
+    SessionCreate,
+    SessionResponse,
 )
-from app.services.llm.criteria import generate_criteria, refine_criteria
-from app.services.llm.interview import generate_interview_questions
-from app.services.redact import redact_pii
+from app.services.batch_processor import clear_scoring_failed, process_session_background
 from app.services.dedupe import text_fingerprint
 from app.services.evidence import unverified_quotes
-from app.services.pdf_extractor import extract_text_from_pdf, extract_text_from_docx
-from app.services.batch_processor import process_session_background, clear_scoring_failed
+from app.services.llm.criteria import generate_criteria, refine_criteria
+from app.services.llm.interview import generate_interview_questions
+from app.services.pdf_extractor import extract_text_from_docx, extract_text_from_pdf
+from app.services.redact import redact_pii
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
 
-_ROLE_PATTERN = re.compile(r"\b(?:seeking|hiring|looking for)\s+an?\s+(.{3,60}?)\s+(?:to|who|for|with|that)\b", re.I)
-_GENERIC_HEADINGS = {"job summary", "job description", "about the role", "about us", "overview", "summary", "role"}
+_ROLE_PATTERN = re.compile(
+    r"\b(?:seeking|hiring|looking for)\s+an?\s+(.{3,60}?)\s+(?:to|who|for|with|that)\b", re.I
+)
+_GENERIC_HEADINGS = {
+    "job summary",
+    "job description",
+    "about the role",
+    "about us",
+    "overview",
+    "summary",
+    "role",
+}
 
 
 def _session_title(s: ScreeningSession) -> str:
@@ -46,20 +61,25 @@ def _session_title(s: ScreeningSession) -> str:
 @router.get("/sessions", response_model=list)
 async def list_sessions(db: Session = Depends(get_session)):
     sessions = db.exec(select(ScreeningSession).order_by(ScreeningSession.created_at.desc())).all()
-    shortlisted = dict(db.exec(
-        select(Candidate.session_id, func.count())
-        .where(Candidate.decision == "shortlist")
-        .group_by(Candidate.session_id)
-    ).all())
-    return [{
-        "id": s.id,
-        "title": _session_title(s),
-        "created_at": s.created_at,
-        "status": s.status,
-        "total_resumes": s.total_resumes,
-        "qualified_count": s.qualified_count,
-        "shortlisted_count": shortlisted.get(s.id, 0),
-    } for s in sessions]
+    shortlisted = dict(
+        db.exec(
+            select(Candidate.session_id, func.count())
+            .where(Candidate.decision == "shortlist")
+            .group_by(Candidate.session_id)
+        ).all()
+    )
+    return [
+        {
+            "id": s.id,
+            "title": _session_title(s),
+            "created_at": s.created_at,
+            "status": s.status,
+            "total_resumes": s.total_resumes,
+            "qualified_count": s.qualified_count,
+            "shortlisted_count": shortlisted.get(s.id, 0),
+        }
+        for s in sessions
+    ]
 
 
 @router.get("/{session_id}", response_model=dict)
@@ -93,10 +113,7 @@ async def delete_screening_session(session_id: str, db: Session = Depends(get_se
 
 
 @router.post("/start", response_model=SessionResponse)
-async def start_screening(
-    request: SessionCreate,
-    session: Session = Depends(get_session)
-):
+async def start_screening(request: SessionCreate, session: Session = Depends(get_session)):
     # Create session
     db_session = ScreeningSession(
         title=request.title,
@@ -126,7 +143,7 @@ async def start_screening(
         db_session.total_output_tokens = usage.get("output_tokens", 0)
     except Exception as e:
         logger.exception("Failed to generate criteria")
-        raise HTTPException(status_code=500, detail=f"Criteria generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Criteria generation failed: {e!s}")
 
     session.add(db_session)
     session.commit()
@@ -141,19 +158,18 @@ async def start_screening(
         criteria_json=json.loads(db_session.criteria_json) if db_session.criteria_json else None,
         total_resumes=db_session.total_resumes,
         processed_count=db_session.processed_count,
-        qualified_count=db_session.qualified_count
+        qualified_count=db_session.qualified_count,
     )
+
 
 @router.post("/{session_id}/upload")
 async def upload_resumes(
-    session_id: str,
-    files: List[UploadFile] = File(...),
-    db: Session = Depends(get_session)
+    session_id: str, files: list[UploadFile] = File(...), db: Session = Depends(get_session)
 ):
     session = db.get(ScreeningSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-        
+
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(session.id))
     os.makedirs(upload_dir, exist_ok=True)
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
@@ -185,7 +201,9 @@ async def upload_resumes(
             if ext == ".docx" and not content.startswith(b"PK"):
                 raise ValueError("Not a valid Word document")
 
-            text, warning = extract_text_from_pdf(content) if ext == ".pdf" else extract_text_from_docx(content)
+            text, warning = (
+                extract_text_from_pdf(content) if ext == ".pdf" else extract_text_from_docx(content)
+            )
             text_hash = text_fingerprint(text)
             candidate = Candidate(
                 session_id=session_id,
@@ -194,7 +212,7 @@ async def upload_resumes(
                 text_hash=text_hash,
                 duplicate_of=seen_hashes.get(text_hash) if text_hash else None,
                 extraction_warning=warning,
-                parsed_at=datetime.now(timezone.utc),
+                parsed_at=datetime.now(UTC),
             )
             candidate.stored_filename = f"{candidate.id}{ext}"
             with open(os.path.join(upload_dir, candidate.stored_filename), "wb") as buffer:
@@ -213,11 +231,8 @@ async def upload_resumes(
     db.add(session)
     db.commit()
 
-    return {
-        "uploaded_count": uploaded_count,
-        "failed_files": failed_files,
-        "warnings": warnings
-    }
+    return {"uploaded_count": uploaded_count, "failed_files": failed_files, "warnings": warnings}
+
 
 @router.post("/{session_id}/import-past")
 async def import_past_applicants(session_id: str, db: Session = Depends(get_session)):
@@ -227,9 +242,13 @@ async def import_past_applicants(session_id: str, db: Session = Depends(get_sess
         raise HTTPException(status_code=404, detail="Session not found")
 
     target_dir = os.path.join(settings.UPLOAD_DIR, session_id)
-    seen = set(db.exec(
-        select(Candidate.text_hash).where(Candidate.session_id == session_id, Candidate.text_hash.is_not(None))
-    ).all())
+    seen = set(
+        db.exec(
+            select(Candidate.text_hash).where(
+                Candidate.session_id == session_id, Candidate.text_hash.is_not(None)
+            )
+        ).all()
+    )
     sources = db.exec(
         select(Candidate)
         .where(Candidate.session_id != session_id, Candidate.original_text.is_not(None))
@@ -255,7 +274,7 @@ async def import_past_applicants(session_id: str, db: Session = Depends(get_sess
             extraction_warning=src.extraction_warning,
             text_hash=text_hash,
             imported_from_session=src.session_id,
-            parsed_at=datetime.now(timezone.utc),
+            parsed_at=datetime.now(UTC),
         )
         src_path = os.path.join(settings.UPLOAD_DIR, src.session_id, src.stored_filename or src.filename)
         if os.path.isfile(src_path):
@@ -278,23 +297,21 @@ async def import_past_applicants(session_id: str, db: Session = Depends(get_sess
 
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)
 async def refine_session_criteria(
-    session_id: str,
-    request: CriteriaRefinementRequest,
-    db: Session = Depends(get_session)
+    session_id: str, request: CriteriaRefinementRequest, db: Session = Depends(get_session)
 ):
     session = db.get(ScreeningSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-        
+
     current_json = json.loads(session.criteria_json) if session.criteria_json else {}
-    
+
     # Fetch conversation history
     history_records = db.exec(
         select(CriteriaConversation)
         .where(CriteriaConversation.session_id == session_id)
         .order_by(CriteriaConversation.created_at.asc())
     ).all()
-    
+
     conversation_history = [{"role": h.role, "message": h.message} for h in history_records]
 
     # Generate refinement
@@ -303,7 +320,7 @@ async def refine_session_criteria(
             current_human=session.criteria_human_readable,
             current_json=current_json,
             feedback=request.feedback or request.paste_criteria,
-            conversation_history=conversation_history
+            conversation_history=conversation_history,
         )
 
         # update session
@@ -320,9 +337,7 @@ async def refine_session_criteria(
 
         # Log conversation
         conv = CriteriaConversation(
-            session_id=session_id,
-            role="user",
-            message=request.feedback or "Paste criteria"
+            session_id=session_id, role="user", message=request.feedback or "Paste criteria"
         )
         db.add(conv)
         db.add(session)
@@ -332,17 +347,16 @@ async def refine_session_criteria(
             "criteria_human_readable": session.criteria_human_readable,
             "criteria_json": new_criteria.get("structured"),
             "changes_made": new_criteria.get("changes_made"),
-            "needs_reprocess": session.status == "criteria_updated"
+            "needs_reprocess": session.status == "criteria_updated",
         }
     except Exception as e:
         logger.exception("Criteria refinement failed")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.post("/{session_id}/process")
 async def process_resumes(
-    session_id: str,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_session)
+    session_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_session)
 ):
     session = db.get(ScreeningSession, session_id)
     if not session:
@@ -375,7 +389,7 @@ async def process_resumes(
         session.insights_json = None
 
     session.status = "processing"
-    session.criteria_locked_at = datetime.now(timezone.utc)
+    session.criteria_locked_at = datetime.now(UTC)
     db.add(session)
     db.commit()
 
@@ -383,12 +397,13 @@ async def process_resumes(
 
     return {"status": "processing_started", "is_reprocess": is_reprocess}
 
-@router.get("/{session_id}/results", response_model=dict) # Using dict for flexibility with insights
+
+@router.get("/{session_id}/results", response_model=dict)  # Using dict for flexibility with insights
 async def get_results(session_id: str, db: Session = Depends(get_session)):
     session = db.get(ScreeningSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    
+
     # Get candidates ranked
     # Ranking logic: Passed dealbreakers first, then score
     candidates = db.exec(
@@ -396,40 +411,44 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
         .where(Candidate.session_id == session_id)
         .order_by(Candidate.passed_dealbreakers.desc(), Candidate.final_score.desc())
     ).all()
-    
+
     # Simple transform to response schema - include ALL candidates
     candidate_list = []
     skipped_count = 0
     for c in candidates:
         if c.processed_at is not None:  # Processed candidates
-            candidate_list.append({
-                "id": c.id,
-                "filename": c.filename,
-                "final_score": c.final_score or 0,
-                "passed_dealbreakers": c.passed_dealbreakers,
-                "one_liner": c.one_liner,
-                "rejection_reason": c.rejection_reason,
-                "extraction_warning": c.extraction_warning,
-                "decision": c.decision,
-                "notes": c.notes,
-                "duplicate_of": c.duplicate_of,
-                "imported_from_session": c.imported_from_session,
-            })
+            candidate_list.append(
+                {
+                    "id": c.id,
+                    "filename": c.filename,
+                    "final_score": c.final_score or 0,
+                    "passed_dealbreakers": c.passed_dealbreakers,
+                    "one_liner": c.one_liner,
+                    "rejection_reason": c.rejection_reason,
+                    "extraction_warning": c.extraction_warning,
+                    "decision": c.decision,
+                    "notes": c.notes,
+                    "duplicate_of": c.duplicate_of,
+                    "imported_from_session": c.imported_from_session,
+                }
+            )
         elif c.extraction_warning:  # Failed to extract - show in results with warning
             skipped_count += 1
-            candidate_list.append({
-                "id": c.id,
-                "filename": c.filename,
-                "final_score": None,
-                "passed_dealbreakers": None,
-                "one_liner": None,
-                "rejection_reason": None,
-                "extraction_warning": c.extraction_warning,
-                "skipped": True,
-                "duplicate_of": c.duplicate_of,
-                "imported_from_session": c.imported_from_session,
-            })
-            
+            candidate_list.append(
+                {
+                    "id": c.id,
+                    "filename": c.filename,
+                    "final_score": None,
+                    "passed_dealbreakers": None,
+                    "one_liner": None,
+                    "rejection_reason": None,
+                    "extraction_warning": c.extraction_warning,
+                    "skipped": True,
+                    "duplicate_of": c.duplicate_of,
+                    "imported_from_session": c.imported_from_session,
+                }
+            )
+
     pricing = None
     if settings.LLM_PRICE_INPUT_PER_MTOK is not None and settings.LLM_PRICE_OUTPUT_PER_MTOK is not None:
         pricing = {
@@ -456,22 +475,21 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
             "pricing": pricing,
         },
         "candidates": candidate_list,
-        "insights": json.loads(session.insights_json) if session.insights_json else {}
+        "insights": json.loads(session.insights_json) if session.insights_json else {},
     }
 
+
 @router.get("/{session_id}/candidate/{candidate_id}", response_model=CandidateDetailResponse)
-async def get_candidate_detail(
-    session_id: str,
-    candidate_id: str,
-    db: Session = Depends(get_session)
-):
+async def get_candidate_detail(session_id: str, candidate_id: str, db: Session = Depends(get_session)):
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
     session = db.get(ScreeningSession, session_id)
-    seen_text = redact_pii(candidate.original_text) if session and session.blind_mode else candidate.original_text
+    seen_text = (
+        redact_pii(candidate.original_text) if session and session.blind_mode else candidate.original_text
+    )
     return CandidateDetailResponse(
         id=candidate.id,
         filename=candidate.filename,
@@ -487,18 +505,16 @@ async def get_candidate_detail(
         decision=candidate.decision,
         notes=candidate.notes,
         unverified_evidence=unverified_quotes(seen_text, category_scores),
-        interview_questions=json.loads(candidate.interview_questions_json) if candidate.interview_questions_json else None,
+        interview_questions=json.loads(candidate.interview_questions_json)
+        if candidate.interview_questions_json
+        else None,
         scored_model=candidate.scored_model,
         scored_criteria_version=candidate.scored_criteria_version,
     )
 
 
 @router.post("/{session_id}/candidate/{candidate_id}/interview-questions", response_model=dict)
-async def suggest_interview_questions(
-    session_id: str,
-    candidate_id: str,
-    db: Session = Depends(get_session)
-):
+async def suggest_interview_questions(session_id: str, candidate_id: str, db: Session = Depends(get_session)):
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:
         raise HTTPException(status_code=404, detail="Candidate not found")
@@ -522,8 +538,12 @@ async def suggest_interview_questions(
 
     session.total_input_tokens = (session.total_input_tokens or 0) + usage.get("input_tokens", 0)
     session.total_output_tokens = (session.total_output_tokens or 0) + usage.get("output_tokens", 0)
-    session.total_cache_creation_tokens = (session.total_cache_creation_tokens or 0) + usage.get("cache_creation_input_tokens", 0)
-    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.get("cache_read_input_tokens", 0)
+    session.total_cache_creation_tokens = (session.total_cache_creation_tokens or 0) + usage.get(
+        "cache_creation_input_tokens", 0
+    )
+    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.get(
+        "cache_read_input_tokens", 0
+    )
     if not questions:
         db.add(session)
         db.commit()
@@ -537,10 +557,7 @@ async def suggest_interview_questions(
 
 @router.patch("/{session_id}/candidate/{candidate_id}", response_model=dict)
 async def update_candidate_review(
-    session_id: str,
-    candidate_id: str,
-    request: CandidateReviewUpdate,
-    db: Session = Depends(get_session)
+    session_id: str, candidate_id: str, request: CandidateReviewUpdate, db: Session = Depends(get_session)
 ):
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:

@@ -1,4 +1,5 @@
 """The LLM client must never log raw model output (it can echo resume text)."""
+
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ def _client_returning(text):
             choices=[SimpleNamespace(message=SimpleNamespace(content=text))],
             usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
         )
+
     c = object.__new__(LLMClient)  # skip __init__: no real provider setup
     c.provider, c.model, c.base_url, c.api_key = "openai", "test-model", None, None
     c.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
@@ -34,9 +36,11 @@ def _anthropic_client_returning(blocks, sent):
         sent.append(kw)
         return SimpleNamespace(
             content=blocks,
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1,
-                                  cache_creation_input_tokens=0, cache_read_input_tokens=0),
+            usage=SimpleNamespace(
+                input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
+            ),
         )
+
     c = object.__new__(LLMClient)
     c.provider, c.model, c.base_url, c.api_key = "anthropic", "claude-sonnet-5-5", None, None
     c.client = SimpleNamespace(messages=SimpleNamespace(create=create))
@@ -47,8 +51,10 @@ def _anthropic_client_returning(blocks, sent):
 def test_anthropic_skips_thinking_and_sends_no_temperature(use_cache):
     # Current Claude models think by default (first block is "thinking") and reject temperature.
     sent = []
-    blocks = [SimpleNamespace(type="thinking", thinking=""),
-              SimpleNamespace(type="text", text='{"ok": true}')]
+    blocks = [
+        SimpleNamespace(type="thinking", thinking=""),
+        SimpleNamespace(type="text", text='{"ok": true}'),
+    ]
     c = _anthropic_client_returning(blocks, sent)
     result, usage = asyncio.run(c.generate_json(system="s", user="u", use_cache=use_cache))
     assert result == {"ok": True}

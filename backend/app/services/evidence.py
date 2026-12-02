@@ -1,13 +1,25 @@
 """Detect AI evidence quotes that do not appear in the resume text."""
+
 import re
 
-_TRANSLATE = str.maketrans({
-    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
-    "\u2013": "-", "\u2014": "-",
-    # Bullet glyphs become spaces so a quote may run across a bullet
-    "\u2022": " ", "\u25aa": " ", "\u25e6": " ", "\u00b7": " ",
-    "\u2023": " ", "\u2043": " ", "\u25cf": " ",
-})
+_TRANSLATE = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2013": "-",
+        "\u2014": "-",
+        # Bullet glyphs become spaces so a quote may run across a bullet
+        "\u2022": " ",
+        "\u25aa": " ",
+        "\u25e6": " ",
+        "\u00b7": " ",
+        "\u2023": " ",
+        "\u2043": " ",
+        "\u25cf": " ",
+    }
+)
 _HYPHEN_BREAK = re.compile(r"-[ \t]*\r?\n[ \t]*")
 _ELLIPSIS = re.compile(r"\.\.\.|\u2026")
 _MIN_LEN = 12

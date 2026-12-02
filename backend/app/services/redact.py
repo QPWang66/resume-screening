@@ -1,4 +1,5 @@
 """Blind screening: strip identifying details before the AI reads a resume."""
+
 import re
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -11,12 +12,28 @@ _IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
 _NAME_WORD = re.compile(r"[^\W\d_](?:[^\W\d_]|['’.-])*")
 _TITLE = re.compile(r"^(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.?\s+", re.IGNORECASE)
 _LINE = re.compile(r"^[ \t]*(\S[^\n]*?)[ \t]*$", re.MULTILINE)
-_PARTICLES = {"van", "von", "der", "den", "de", "da", "di", "du", "del", "della",
-              "la", "le", "bin", "binti", "al", "el", "y"}
-_STOP = set("""resume résumé curriculum vitae cv summary profile professional experience
-education skills objective contact career work history references projects certifications
-about me engineer developer manager analyst designer consultant intern senior junior lead
-software data""".split())
+_PARTICLES = {
+    "van",
+    "von",
+    "der",
+    "den",
+    "de",
+    "da",
+    "di",
+    "du",
+    "del",
+    "della",
+    "la",
+    "le",
+    "bin",
+    "binti",
+    "al",
+    "el",
+    "y",
+}
+_STOP = set(
+    ["resume", "résumé", "curriculum", "vitae", "cv", "summary", "profile", "professional", "experience", "education", "skills", "objective", "contact", "career", "work", "history", "references", "projects", "certifications", "about", "me", "engineer", "developer", "manager", "analyst", "designer", "consultant", "intern", "senior", "junior", "lead", "software", "data"]
+)
 
 
 def _phone_sub(m: re.Match) -> str:

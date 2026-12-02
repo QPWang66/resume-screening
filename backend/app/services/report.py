@@ -1,6 +1,7 @@
 """One-page printable shortlist report. Pure rendering: no DB access."""
+
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 
 from app.api.screening import _session_title
@@ -51,7 +52,9 @@ def _list(title: str, items: list[str]) -> str:
 
 def _entry(c: Candidate) -> str:
     score = f"{c.final_score:g}" if c.final_score is not None else "-"
-    parts = [f'<section class="cand"><h2><span>{escape(_name(c.filename))}</span><span>{escape(score)}</span></h2>']
+    parts = [
+        f'<section class="cand"><h2><span>{escape(_name(c.filename))}</span><span>{escape(score)}</span></h2>'
+    ]
     if c.one_liner:
         parts.append(f'<p class="liner">{escape(c.one_liner)}</p>')
     cols = _list("Highlights", _top3(c.highlights_json)) + _list("Concerns", _top3(c.concerns_json))
@@ -81,12 +84,16 @@ def render_shortlist_html(session: ScreeningSession, candidates: list[Candidate]
     if shortlisted:
         shown = shortlisted
     else:
-        shown = [c for c in ranked if c.passed_dealbreakers and c.final_score is not None][: session.keep_count]
+        shown = [c for c in ranked if c.passed_dealbreakers and c.final_score is not None][
+            : session.keep_count
+        ]
         if shown:
-            banner = (f'<p class="banner">No one is shortlisted yet, so this shows the top {len(shown)} '
-                      f'qualified candidates by score.</p>')
+            banner = (
+                f'<p class="banner">No one is shortlisted yet, so this shows the top {len(shown)} '
+                f"qualified candidates by score.</p>"
+            )
     body = "".join(_entry(c) for c in shown) or '<p class="meta">No candidates to show yet.</p>'
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     counts = f"{session.total_resumes} resumes · {session.qualified_count} qualified · {len(shortlisted)} shortlisted"
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'

@@ -1,17 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse, FileResponse, HTMLResponse
-from sqlmodel import Session, select
 import csv
 import io
 import os
 
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from sqlmodel import Session, select
+
 from app.config import settings
 from app.database import get_session
-from app.models.session import ScreeningSession
 from app.models.candidate import Candidate
+from app.models.session import ScreeningSession
 from app.services.report import render_shortlist_html
 
 router = APIRouter(prefix="/screening", tags=["export"])
+
 
 @router.get("/{session_id}/export")
 async def export_results(session_id: str, db: Session = Depends(get_session)):
@@ -31,7 +33,19 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
     writer = csv.writer(csv_stream)
 
     # Header row
-    writer.writerow(["Rank", "Filename", "Score", "Status", "Decision", "Notes", "One Liner", "Rejection Reason", "Scored By"])
+    writer.writerow(
+        [
+            "Rank",
+            "Filename",
+            "Score",
+            "Status",
+            "Decision",
+            "Notes",
+            "One Liner",
+            "Rejection Reason",
+            "Scored By",
+        ]
+    )
 
     rank = 1
     for candidate in candidates:
@@ -45,25 +59,26 @@ async def export_results(session_id: str, db: Session = Depends(get_session)):
         else:
             status = "Pending"
 
-        writer.writerow([
-            rank if status != "Skipped" else "-",
-            candidate.filename,
-            candidate.final_score if candidate.final_score is not None else "-",
-            status,
-            (candidate.decision or "").capitalize(),
-            candidate.notes or "",
-            candidate.one_liner or "",
-            candidate.rejection_reason or "",
-            f"{candidate.scored_model} · criteria v{candidate.scored_criteria_version}" if candidate.scored_model else "",
-        ])
+        writer.writerow(
+            [
+                rank if status != "Skipped" else "-",
+                candidate.filename,
+                candidate.final_score if candidate.final_score is not None else "-",
+                status,
+                (candidate.decision or "").capitalize(),
+                candidate.notes or "",
+                candidate.one_liner or "",
+                candidate.rejection_reason or "",
+                f"{candidate.scored_model} · criteria v{candidate.scored_criteria_version}"
+                if candidate.scored_model
+                else "",
+            ]
+        )
 
         if status != "Skipped":
             rank += 1
 
-    response = StreamingResponse(
-        iter([csv_stream.getvalue()]),
-        media_type="text/csv"
-    )
+    response = StreamingResponse(iter([csv_stream.getvalue()]), media_type="text/csv")
     response.headers["Content-Disposition"] = f"attachment; filename=screening_results_{session_id[:8]}.csv"
     return response
 
@@ -79,11 +94,7 @@ async def shortlist_report(session_id: str, db: Session = Depends(get_session)):
 
 
 @router.get("/{session_id}/resume/{candidate_id}")
-async def get_resume_pdf(
-    session_id: str,
-    candidate_id: str,
-    db: Session = Depends(get_session)
-):
+async def get_resume_pdf(session_id: str, candidate_id: str, db: Session = Depends(get_session)):
     """Serve the original PDF file for a candidate"""
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:
@@ -100,5 +111,6 @@ async def get_resume_pdf(
     else:
         media_type = "application/pdf"
     # inline: PDFs open in the browser tab, Word files download
-    return FileResponse(path=file_path, media_type=media_type, filename=candidate.filename,
-                        content_disposition_type="inline")
+    return FileResponse(
+        path=file_path, media_type=media_type, filename=candidate.filename, content_disposition_type="inline"
+    )

@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlmodel import select
 
@@ -50,7 +50,7 @@ def test_duplicate_flagged(client, db, make_session, make_docx):
     assert by_name["three.docx"].duplicate_of == by_name["one.docx"].id
     assert by_name["four.docx"].duplicate_of is None
     for c in by_name.values():
-        c.processed_at = datetime.now(timezone.utc)
+        c.processed_at = datetime.now(UTC)
         db.add(c)
     db.commit()
     res = client.get(f"/api/screening/{sid}/results").json()
@@ -69,6 +69,7 @@ def test_duplicate_within_one_request(client, db, make_session, make_docx):
 
 def test_fingerprint():
     from app.services.dedupe import text_fingerprint
+
     assert text_fingerprint("") is None and text_fingerprint("  \n ") is None
     assert text_fingerprint("Hello  World") == text_fingerprint("hello\nworld")
 
