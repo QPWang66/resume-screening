@@ -54,7 +54,7 @@ def _is_verified(quote: str, haystack: str) -> bool:
     return True
 
 
-def unverified_quotes(resume_text, category_scores) -> list[str]:
+def unverified_quotes(resume_text: str | None, category_scores: object) -> list[str]:
     if not resume_text or not isinstance(category_scores, dict):
         return []
     haystack = _squash(_normalise(resume_text))

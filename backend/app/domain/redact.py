@@ -70,7 +70,7 @@ _STOP = set(
 )
 
 
-def _phone_sub(m: re.Match) -> str:
+def _phone_sub(m: re.Match[str]) -> str:
     run = m.group(0)
     groups = re.findall(r"\d+", run)
     if sum(len(g) for g in groups) < 7:
@@ -85,7 +85,7 @@ def _phone_sub(m: re.Match) -> str:
     return "[PHONE]"
 
 
-def _name_words(line: str):
+def _name_words(line: str) -> list[str] | None:
     """Return the name words if this line looks like a person's name, else None."""
     line = re.split(r"[|·]", line)[0].split(",")[0].strip()
     line = _TITLE.sub("", line)
@@ -104,7 +104,7 @@ def _name_words(line: str):
     return [w for w in names if len(w) >= 2] or None
 
 
-def _detect_name(text: str):
+def _detect_name(text: str) -> tuple[tuple[int, int], list[str]] | None:
     """Return (name_line_span, words) from the first 3 non-empty lines."""
     for _, m in zip(range(3), _LINE.finditer(text), strict=False):
         words = _name_words(m.group(1))
