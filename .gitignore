@@ -78,3 +78,8 @@ resumes/
 
 # Share package (make-share-zip.bat)
 ResumeScreener.zip
+
+# Build / tool artifacts
+*.zip
+htmlcov/
+.ruff_cache/
