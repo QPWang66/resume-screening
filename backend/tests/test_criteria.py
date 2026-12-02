@@ -1,0 +1,40 @@
+DRAFT = {"human_readable": "Must know Python.", "structured": {"must_have": ["python"]}}
+REFINED = {
+    "human_readable": "Must know Python and SQL.",
+    "structured": {"must_have": ["python", "sql"]},
+    "changes_made": "Added SQL",
+}
+
+
+def test_start_then_refine_criteria(client, fake_llm):
+    fake = fake_llm([DRAFT, REFINED])
+    r = client.post(
+        "/api/screening/start",
+        json={"job_description": "Backend developer", "keep_count": 5, "hr_notes": "remote ok"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["criteria_human_readable"] == "Must know Python."
+    assert body["criteria_json"] == {"must_have": ["python"]}
+    assert "Backend developer" in fake.calls[0]["user"] and "remote ok" in fake.calls[0]["user"]
+
+    sid = body["id"]
+    r = client.post(f"/api/screening/{sid}/criteria/refine", json={"feedback": "Add SQL"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "criteria_human_readable": "Must know Python and SQL.",
+        "criteria_json": {"must_have": ["python", "sql"]},
+        "changes_made": "Added SQL",
+    }
+    assert "CURRENT REQUEST: Add SQL" in fake.calls[1]["user"]
+    assert '"python"' in fake.calls[1]["user"]  # the current criteria are sent for editing
+    results = client.get(f"/api/screening/{sid}/results").json()["session"]
+    assert (results["total_input_tokens"], results["total_output_tokens"]) == (20, 10)
+
+
+def test_criteria_without_human_readable_is_retried_then_rejected(client, fake_llm):
+    fake = fake_llm([{"structured": {}}, {"structured": {}}])
+    r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
+    assert r.status_code == 500
+    assert r.json()["detail"] == "Criteria generation failed: The AI returned an unusable answer. Try again."
+    assert len(fake.calls) == 2

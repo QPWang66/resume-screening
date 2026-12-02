@@ -7,13 +7,15 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.database import engine
+from app.domain.errors import LLMUnavailable
 from app.domain.redact import redact_pii
+from app.domain.usage import TokenUsage
 from app.domain.warnings import with_scoring_failed, without_scoring_failed
+from app.llm.provider import LLMProvider
+from app.llm.registry import NO_PROVIDER, LLMRegistry
+from app.llm.tasks import score_resume, summarise_pool
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
-from app.services.llm.client import llm_client
-from app.services.llm.insights import generate_pool_insights
-from app.services.llm.scoring import score_resume
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +28,30 @@ def clear_scoring_failed(candidate) -> None:
     candidate.extraction_warning = without_scoring_failed(candidate.extraction_warning)
 
 
-async def process_session_background(session_id: str):
+def _session_totals(session: ScreeningSession) -> TokenUsage:
+    return TokenUsage(
+        session.total_input_tokens or 0,
+        session.total_output_tokens or 0,
+        session.total_cache_creation_tokens or 0,
+        session.total_cache_read_tokens or 0,
+    )
+
+
+def _store_totals(session: ScreeningSession, totals: TokenUsage) -> None:
+    session.total_input_tokens = totals.input_tokens
+    session.total_output_tokens = totals.output_tokens
+    session.total_cache_creation_tokens = totals.cache_creation_input_tokens
+    session.total_cache_read_tokens = totals.cache_read_input_tokens
+
+
+async def process_session_background(session_id: str, llm: LLMRegistry):
     """
     Runs on the server's own event loop (FastAPI awaits async background tasks there).
-    Don't move this to a thread with asyncio.run: the shared async LLM client's pooled
+    Don't move this to a thread with asyncio.run: the async LLM client's pooled
     connections belong to the server loop, and awaiting them from another loop hangs forever.
     """
     try:
-        await _process_session_async(session_id)
+        await _process_session_async(session_id, llm)
     except Exception:
         # Without this the session sits in "processing" forever and the UI spins
         logger.exception("Batch processing crashed for session %s", session_id)
@@ -45,7 +63,7 @@ async def process_session_background(session_id: str):
                 db.commit()
 
 
-async def _process_session_async(session_id: str):
+async def _process_session_async(session_id: str, llm: LLMRegistry):
     """
     Background task to process all resumes in a session.
     Tracks token usage across all LLM calls.
@@ -60,23 +78,19 @@ async def _process_session_async(session_id: str):
         candidates = db.query(Candidate).filter(Candidate.session_id == session_id).all()
         criteria_json = json.loads(session.criteria_json) if session.criteria_json else {}
 
-        # Stamp captured once so a mid-batch config change can't produce a mixed audit trail
-        scored_model = f"{llm_client.provider}:{llm_client.model}"
+        # Provider and stamp captured once so a mid-batch config change can't produce a mixed
+        # audit trail. No provider: every candidate is marked failed, as before.
+        provider: LLMProvider | None
+        try:
+            provider = llm.provider
+        except LLMUnavailable:
+            provider = None
+        scored_model = llm.audit_stamp
         scored_criteria_version = session.criteria_version
 
         processed = 0
         qualified = 0
-        total_input_tokens = session.total_input_tokens or 0
-        total_output_tokens = session.total_output_tokens or 0
-        total_cache_creation_tokens = session.total_cache_creation_tokens or 0
-        total_cache_read_tokens = session.total_cache_read_tokens or 0
-
-        empty_usage = {
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 0,
-        }
+        totals = _session_totals(session)
         semaphore = asyncio.Semaphore(max(1, settings.SCORING_CONCURRENCY))
 
         async def score_one(candidate_id: str, text: str):
@@ -84,11 +98,13 @@ async def _process_session_async(session_id: str):
             never touch ORM objects or the DB session."""
             async with semaphore:
                 try:
-                    result, usage = await score_resume(text, criteria_json)
+                    if provider is None:
+                        raise LLMUnavailable(NO_PROVIDER)
+                    result, usage = await score_resume(provider, text, criteria_json)
                     return candidate_id, result, usage
                 except Exception as e:
-                    logger.error("Failed to score candidate %s: %s", candidate_id, e)
-                    return candidate_id, None, empty_usage
+                    logger.error("Failed to score candidate %s: %s", candidate_id, type(e).__name__)
+                    return candidate_id, None, TokenUsage.ZERO
 
         by_id = {c.id: c for c in candidates}
         blind = bool(session.blind_mode)
@@ -113,14 +129,14 @@ async def _process_session_async(session_id: str):
 
             if result is not None:
                 try:
-                    candidate.passed_dealbreakers = result.get("passed_dealbreakers")
-                    candidate.rejection_reason = result.get("rejection_reason")
-                    candidate.final_score = result.get("final_score")
-                    candidate.one_liner = result.get("one_liner")
-                    candidate.category_scores_json = json.dumps(result.get("category_scores"))
-                    candidate.strengths_json = json.dumps(result.get("strengths"))
-                    candidate.concerns_json = json.dumps(result.get("concerns"))
-                    candidate.highlights_json = json.dumps(result.get("highlights"))
+                    candidate.passed_dealbreakers = result.passed_dealbreakers
+                    candidate.rejection_reason = result.rejection_reason
+                    candidate.final_score = result.final_score
+                    candidate.one_liner = result.one_liner
+                    candidate.category_scores_json = json.dumps(result.category_scores)
+                    candidate.strengths_json = json.dumps(result.strengths)
+                    candidate.concerns_json = json.dumps(result.concerns)
+                    candidate.highlights_json = json.dumps(result.highlights)
                     candidate.processed_at = datetime.now(UTC)
                     candidate.scored_model = scored_model
                     candidate.scored_criteria_version = scored_criteria_version
@@ -136,25 +152,19 @@ async def _process_session_async(session_id: str):
                 mark_scoring_failed(candidate)
 
             # Accumulate token usage (including cache stats)
-            total_input_tokens += usage.get("input_tokens", 0)
-            total_output_tokens += usage.get("output_tokens", 0)
-            total_cache_creation_tokens += usage.get("cache_creation_input_tokens", 0)
-            total_cache_read_tokens += usage.get("cache_read_input_tokens", 0)
+            totals += usage
 
             # Update progress incrementally
             session.processed_count = processed
             session.qualified_count = qualified
-            session.total_input_tokens = total_input_tokens
-            session.total_output_tokens = total_output_tokens
-            session.total_cache_creation_tokens = total_cache_creation_tokens
-            session.total_cache_read_tokens = total_cache_read_tokens
+            _store_totals(session, totals)
             db.add(session)
             db.add(candidate)
             db.commit()  # Commit per result so frontend sees progress
 
         # Pool insights: one extra call; failure must never fail the batch
         scored = [c for c in candidates if c.processed_at is not None]
-        if scored:
+        if scored and provider is not None:
             try:
                 pool = [
                     {
@@ -165,17 +175,11 @@ async def _process_session_async(session_id: str):
                     }
                     for c in scored
                 ]
-                insights, usage = await generate_pool_insights(criteria_json, pool)
-                if insights.get("summary"):
-                    session.insights_json = json.dumps(insights)
-                total_input_tokens += usage.get("input_tokens", 0)
-                total_output_tokens += usage.get("output_tokens", 0)
-                total_cache_creation_tokens += usage.get("cache_creation_input_tokens", 0)
-                total_cache_read_tokens += usage.get("cache_read_input_tokens", 0)
-                session.total_input_tokens = total_input_tokens
-                session.total_output_tokens = total_output_tokens
-                session.total_cache_creation_tokens = total_cache_creation_tokens
-                session.total_cache_read_tokens = total_cache_read_tokens
+                insights, usage = await summarise_pool(provider, criteria_json, pool)
+                if insights.summary:
+                    session.insights_json = json.dumps(insights.model_dump())
+                totals += usage
+                _store_totals(session, totals)
             except Exception as e:
                 logger.error("Pool insights failed for session %s: %s", session_id, type(e).__name__)
 
@@ -184,13 +188,12 @@ async def _process_session_async(session_id: str):
         db.commit()
 
         # Log with cache savings info
-        cache_savings = total_cache_read_tokens
         logger.info(
             "Completed batch processing for session %s. Tokens: %s in, %s out. "
             "Cache: %s created, %s read (saved)",
             session_id,
-            total_input_tokens,
-            total_output_tokens,
-            total_cache_creation_tokens,
-            cache_savings,
+            totals.input_tokens,
+            totals.output_tokens,
+            totals.cache_creation_input_tokens,
+            totals.cache_read_input_tokens,
         )

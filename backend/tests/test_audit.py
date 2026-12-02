@@ -4,44 +4,41 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.database import engine
+from app.domain.models import ScoreResult
+from app.domain.usage import TokenUsage
 from app.models.candidate import Candidate
 from app.services import batch_processor
-from app.services.llm.client import llm_client
 
-USAGE = {
-    "input_tokens": 10,
-    "output_tokens": 5,
-    "cache_creation_input_tokens": 0,
-    "cache_read_input_tokens": 0,
-}
-RESULT = {
-    "passed_dealbreakers": True,
-    "rejection_reason": None,
-    "final_score": 80,
-    "one_liner": "ok",
-    "category_scores": {},
-    "strengths": [],
-    "concerns": [],
-    "highlights": [],
-}
+USAGE = TokenUsage(10, 5)
+RESULT = ScoreResult.model_validate(
+    {
+        "passed_dealbreakers": True,
+        "rejection_reason": None,
+        "final_score": 80,
+        "one_liner": "ok",
+        "category_scores": {},
+        "strengths": [],
+        "concerns": [],
+        "highlights": [],
+    }
+)
 
 
-def _scored_session(db, make_session, monkeypatch):
-    async def fake(text, criteria):
-        return dict(RESULT), dict(USAGE)
+def _scored_session(db, make_session, monkeypatch, llm_registry, fake_llm):
+    async def fake(provider, text, criteria):
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
-    monkeypatch.setattr(llm_client, "provider", "anthropic")
-    monkeypatch.setattr(llm_client, "model", "test-model")
+    fake_llm(lambda s, u: {"summary": ""}, name="anthropic", model="test-model")
     sid = make_session(db, status="processing", criteria_version=3)
     db.add(Candidate(session_id=sid, filename="a.docx", original_text="resume-a"))
     db.commit()
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     return sid
 
 
-def test_stamp_saved_and_exported(client, db, make_session, monkeypatch):
-    sid = _scored_session(db, make_session, monkeypatch)
+def test_stamp_saved_and_exported(client, llm_registry, fake_llm, db, make_session, monkeypatch):
+    sid = _scored_session(db, make_session, monkeypatch, llm_registry, fake_llm)
     with Session(engine) as s:
         c = s.query(Candidate).filter(Candidate.session_id == sid).one()
         assert c.scored_model == "anthropic:test-model"

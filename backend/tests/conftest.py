@@ -20,6 +20,7 @@ from sqlmodel import Session  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.domain.usage import TokenUsage  # noqa: E402
 from app.llm.provider import HealthStatus  # noqa: E402
+from app.llm.registry import LLMRegistry  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import ScreeningSession  # noqa: E402
 
@@ -103,42 +104,33 @@ def fake_provider():
     return FakeLLMProvider
 
 
-class FakeLLM:
-    def __init__(self, responses):
-        self.responses = responses
-        self.calls: list[dict] = []
-        self._i = 0
-
-    async def generate_json(self, system, user, use_cache=True, **kw):
-        self.calls.append({"system": system, "user": user})
-        if callable(self.responses):
-            payload = self.responses(system, user)
-        else:
-            assert self._i < len(self.responses), "fake_llm responses exhausted"
-            payload = self.responses[self._i]
-            self._i += 1
-        usage = {
-            "input_tokens": 10,
-            "output_tokens": 5,
-            "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 0,
-        }
-        return payload, usage
-
-
 @pytest.fixture
-def fake_llm(monkeypatch):
-    def _install(responses: "list[dict] | Callable") -> FakeLLM:
-        fake = FakeLLM(responses)
-        monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", fake.generate_json)
-        return fake
+def llm_registry(client) -> LLMRegistry:
+    """The app's registry, created by the lifespan (hence `client`)."""
+    return client.app.state.llm
 
-    return _install
+
+def _refuse(system, user):
+    raise RuntimeError("Real LLM call in tests")
 
 
 @pytest.fixture(autouse=True)
-def _block_real_llm(monkeypatch):
-    async def _blocked(*a, **kw):
-        raise RuntimeError("Real LLM call in tests - patch generate_json or use fake_llm")
+def _block_real_llm(llm_registry):
+    """Every test starts with a provider that refuses to run; use fake_llm for canned replies."""
+    llm_registry.override(FakeLLMProvider(_refuse, name="blocked", model="blocked"))
+    yield
+    llm_registry.override(None)
 
-    monkeypatch.setattr("app.services.llm.client.llm_client.generate_json", _blocked)
+
+@pytest.fixture
+def fake_llm(llm_registry):
+    """`fake_llm(responses, name=..., model=...)` installs a FakeLLMProvider for this test."""
+    previous = llm_registry.provider
+
+    def _install(responses: "list[dict | str] | Callable", **kw) -> FakeLLMProvider:
+        fake = FakeLLMProvider(responses, **kw)
+        llm_registry.override(fake)
+        return fake
+
+    yield _install
+    llm_registry.override(previous)

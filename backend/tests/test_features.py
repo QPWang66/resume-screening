@@ -104,17 +104,19 @@ def test_flow(client, db, make_session, make_docx):
     assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
 
 
-def test_fake_llm_fixture(fake_llm):
+def test_fake_llm_fixture(client, fake_llm):
     import asyncio
+    import json
 
-    from app.services.llm.client import llm_client
+    from app.domain.usage import TokenUsage
 
     fake = fake_llm([{"a": 1}])
-    payload, usage = asyncio.run(llm_client.generate_json(system="s", user="u"))
-    assert payload == {"a": 1} and usage["input_tokens"] == 10
-    assert fake.calls == [{"system": "s", "user": "u"}]
+    assert client.app.state.llm.provider is fake
+    text, usage = asyncio.run(fake.complete_json("s", "u"))
+    assert json.loads(text) == {"a": 1} and usage == TokenUsage(10, 5)
+    assert fake.calls == [{"system": "s", "user": "u", "cache_system": False}]
     try:
-        asyncio.run(llm_client.generate_json(system="s", user="u"))
+        asyncio.run(fake.complete_json("s", "u"))
         raise AssertionError("expected exhaustion")
     except AssertionError as e:
         assert "exhausted" in str(e)
@@ -124,25 +126,50 @@ def test_api_name(client):
     assert client.app.title == "Resume Screener"
 
 
-def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
-    from app.services.llm import client as c
+def _fresh_registry(tmp_path, **settings):
+    from app.core.config import Settings
+    from app.llm.registry import LLMRegistry
 
-    monkeypatch.setattr(c, "SAVED_CONFIG", tmp_path / "llm_settings.json")
-    monkeypatch.setattr(c.llm_client, "configure", lambda cfg: None)  # leave the shared client alone
+    return LLMRegistry(Settings(_env_file=None, **settings), tmp_path / "llm_settings.json")
+
+
+def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
+    from app.llm.config import LLMConfig
+
+    reg = _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None)
+    monkeypatch.setattr(client.app.state, "llm", reg)  # leave the shared registry alone
     r = client.post(
         "/api/config/llm",
         json={"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "sk-ant-test"},
     )
     assert r.status_code == 200
-    assert "sk-ant-test" not in r.text
-    saved = c.load_saved_config()
+    assert "sk-ant-test" not in r.text and r.json()["api_key"] == "***"
+    saved = LLMConfig.model_validate_json((tmp_path / "llm_settings.json").read_text(encoding="utf-8"))
     assert (saved.provider, saved.model, saved.api_key) == ("anthropic", "claude-sonnet-5-5", "sk-ant-test")
-    c.SAVED_CONFIG.write_text("not json", encoding="utf-8")
-    assert c.load_saved_config() is None  # a broken file falls back to .env defaults
+    assert client.get("/api/config/llm").json() == {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "base_url": None,
+        "api_key": "***",
+    }
 
 
-def test_pasted_api_key_is_trimmed():
-    from app.llm.config import LLMConfig
+def test_llm_status_and_models_use_the_registry(client, fake_llm, monkeypatch, tmp_path):
+    fake_llm([], name="anthropic", model="claude-sonnet-5-5")
+    online = {"status": "online", "provider": "anthropic", "model": "claude-sonnet-5-5"}
+    assert client.get("/status/llm").json() == online
+    assert client.get("/api/config/llm/status").json() == online
+    assert client.get("/api/config/llm/models").json() == ["claude-sonnet-5-5"]
 
-    assert LLMConfig(provider="anthropic", model="m", api_key="  sk-ant-x\n").api_key == "sk-ant-x"
-    assert LLMConfig(provider="anthropic", model="m", api_key="   ").api_key is None
+    monkeypatch.setattr(client.app.state, "llm", _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None))
+    offline = {"status": "offline", "provider": "anthropic", "error": "Client not initialized"}
+    assert client.get("/status/llm").json() == offline
+    assert client.get("/api/config/llm/models").json() == []
+    assert client.get("/api/config/llm/models", params={"provider": "anthropic"}).json() == []
+
+
+def test_no_provider_fails_criteria_generation_with_a_clear_message(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(client.app.state, "llm", _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None))
+    r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
+    assert r.status_code == 500
+    assert "No AI provider is configured. Add an API key in Settings." in r.json()["detail"]

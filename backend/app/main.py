@@ -1,14 +1,16 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.deps import get_llm
 from app.api.middleware import RequestIdMiddleware
 from app.config import settings
 from app.core.logging import configure_logging
 from app.database import create_db_and_tables
+from app.llm.registry import LLMRegistry
 
 
 @asynccontextmanager
@@ -16,6 +18,8 @@ async def lifespan(app: FastAPI):
     # Startup
     configure_logging(settings.LOG_LEVEL)
     create_db_and_tables()
+    # LLM settings saved from the app sit next to the database (data/ is never committed)
+    app.state.llm = LLMRegistry(settings, Path(settings.UPLOAD_DIR).parent / "llm_settings.json")
     yield
     # Shutdown
 
@@ -48,10 +52,8 @@ def health_check():
 
 
 @app.get("/status/llm")
-async def llm_status():
-    from app.services.llm.client import llm_client
-
-    return await llm_client.check_health()
+async def llm_status(llm: LLMRegistry = Depends(get_llm)):
+    return (await llm.health()).model_dump(exclude_none=True)
 
 
 # Built UI (npm run build), so START.bat needs one server and no Node. Mounted last: API routes win.

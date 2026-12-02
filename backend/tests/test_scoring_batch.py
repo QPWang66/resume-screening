@@ -5,26 +5,25 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.database import engine
+from app.domain.models import ScoreResult
+from app.domain.usage import TokenUsage
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services import batch_processor
 
-USAGE = {
-    "input_tokens": 10,
-    "output_tokens": 5,
-    "cache_creation_input_tokens": 0,
-    "cache_read_input_tokens": 0,
-}
-RESULT = {
-    "passed_dealbreakers": True,
-    "rejection_reason": None,
-    "final_score": 80,
-    "one_liner": "ok",
-    "category_scores": {},
-    "strengths": [],
-    "concerns": [],
-    "highlights": [],
-}
+USAGE = TokenUsage(10, 5)
+RESULT = ScoreResult.model_validate(
+    {
+        "passed_dealbreakers": True,
+        "rejection_reason": None,
+        "final_score": 80,
+        "one_liner": "ok",
+        "category_scores": {},
+        "strengths": [],
+        "concerns": [],
+        "highlights": [],
+    }
+)
 
 
 def _seed(db, make_session, n):
@@ -44,12 +43,12 @@ def _load(sid):
         return sess, by_text
 
 
-def test_scores_run_concurrently(client, db, make_session, monkeypatch):
+def test_scores_run_concurrently(client, llm_registry, db, make_session, monkeypatch):
     in_flight = 0
     peak = 0
     events = []
 
-    async def fake(text, criteria):
+    async def fake(provider, text, criteria):
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
@@ -57,13 +56,13 @@ def test_scores_run_concurrently(client, db, make_session, monkeypatch):
         await asyncio.sleep(0.2)
         events.append(("end", text))
         in_flight -= 1
-        return dict(RESULT), dict(USAGE)
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
     sid = _seed(db, make_session, 6)
 
     t0 = time.perf_counter()
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     elapsed = time.perf_counter() - t0
 
     sess, cands = _load(sid)
@@ -76,17 +75,17 @@ def test_scores_run_concurrently(client, db, make_session, monkeypatch):
     assert sess.total_input_tokens == 60
 
 
-def test_one_failure_does_not_stop_batch(client, db, make_session, monkeypatch):
-    async def fake(text, criteria):
+def test_one_failure_does_not_stop_batch(client, llm_registry, db, make_session, monkeypatch):
+    async def fake(provider, text, criteria):
         await asyncio.sleep(0.05)
         if text == "resume-2":
             raise RuntimeError("boom")
-        return dict(RESULT), dict(USAGE)
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
     sid = _seed(db, make_session, 6)
 
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     sess, cands = _load(sid)
     assert sess.processed_count == 5
@@ -97,16 +96,16 @@ def test_one_failure_does_not_stop_batch(client, db, make_session, monkeypatch):
 FAIL_WARNING = "AI scoring failed. Re-run screening to retry."
 
 
-def test_failed_scoring_is_visible_in_results(client, db, make_session, monkeypatch):
-    async def fake(text, criteria):
+def test_failed_scoring_is_visible_in_results(client, llm_registry, db, make_session, monkeypatch):
+    async def fake(provider, text, criteria):
         if text == "resume-2":
             raise RuntimeError("boom")
-        return dict(RESULT), dict(USAGE)
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
     sid = _seed(db, make_session, 3)
 
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     sess, cands = _load(sid)
     assert sess.processed_count == 2
@@ -119,17 +118,17 @@ def test_failed_scoring_is_visible_in_results(client, db, make_session, monkeypa
     assert res["session"]["skipped_count"] == 1
 
 
-def test_reprocess_clears_stale_ai_output(client, db, make_session, monkeypatch):
+def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session, monkeypatch):
     from app.api import screening as screening_api
 
-    monkeypatch.setattr(screening_api, "process_session_background", lambda sid: None)
+    monkeypatch.setattr(screening_api, "process_session_background", lambda *args: None)
 
-    async def fake(text, criteria):
-        return dict(RESULT), dict(USAGE)
+    async def fake(provider, text, criteria):
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
     sid = _seed(db, make_session, 3)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
@@ -174,9 +173,9 @@ def test_scoring_failure_keeps_real_extraction_warning():
     assert c.extraction_warning == "OCR used"
 
 
-def test_successful_score_clears_stale_failure_warning(client, db, make_session, monkeypatch):
-    async def fake(text, criteria):
-        return dict(RESULT), dict(USAGE)
+def test_successful_score_clears_stale_failure_warning(client, llm_registry, db, make_session, monkeypatch):
+    async def fake(provider, text, criteria):
+        return RESULT, USAGE
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
     sid = _seed(db, make_session, 2)
@@ -185,7 +184,7 @@ def test_successful_score_clears_stale_failure_warning(client, db, make_session,
         db.add(c)
     db.commit()
 
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     _, cands = _load(sid)
     assert all(c.processed_at is not None for c in cands.values())

@@ -46,7 +46,7 @@ def test_name_words_replaced_later_and_urls():
     assert out.count("[LINK]") == 2 and "[PHONE]" in out
 
 
-def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
+def test_blind_session_scores_redacted_text(client, llm_registry, db, make_session, fake_llm):
     fake = fake_llm(lambda system, user: dict(SCORE))
     sid = make_session(db, status="processing", blind_mode=True, criteria_json="{}")
     db.add(
@@ -55,7 +55,7 @@ def test_blind_session_scores_redacted_text(client, db, make_session, fake_llm):
         )
     )
     db.commit()
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     db.expire_all()
     prompts = [c["user"] for c in fake.calls]
     assert any("[EMAIL]" in p for p in prompts)

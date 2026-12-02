@@ -3,6 +3,8 @@ import asyncio
 from sqlmodel import Session
 
 from app.database import engine
+from app.domain.models import ScoreResult
+from app.domain.usage import TokenUsage
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services import batch_processor
@@ -30,13 +32,8 @@ def _seed(db, make_session, n=3):
 
 
 def _patch_scoring(monkeypatch):
-    async def fake(text, criteria):
-        return dict(RESULT), {
-            "input_tokens": 10,
-            "output_tokens": 5,
-            "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 0,
-        }
+    async def fake(provider, text, criteria):
+        return ScoreResult.model_validate(RESULT), TokenUsage(10, 5)
 
     monkeypatch.setattr(batch_processor, "score_resume", fake)
 
@@ -48,11 +45,11 @@ def _session(sid):
         return sess
 
 
-def test_insights_saved(client, db, make_session, monkeypatch, fake_llm):
+def test_insights_saved(client, llm_registry, db, make_session, monkeypatch, fake_llm):
     _patch_scoring(monkeypatch)
     fake_llm(lambda system, user: dict(INSIGHTS))
     sid = _seed(db, make_session)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     results = client.get(f"/api/screening/{sid}/results").json()
     assert results["insights"]["summary"]
@@ -61,7 +58,7 @@ def test_insights_saved(client, db, make_session, monkeypatch, fake_llm):
     assert sess.total_input_tokens == 3 * 10 + 10  # insights usage included
 
 
-def test_insights_failure_is_non_fatal(client, db, make_session, monkeypatch, fake_llm, caplog):
+def test_insights_failure_is_non_fatal(client, llm_registry, db, make_session, monkeypatch, fake_llm, caplog):
     _patch_scoring(monkeypatch)
 
     def boom(system, user):
@@ -70,7 +67,7 @@ def test_insights_failure_is_non_fatal(client, db, make_session, monkeypatch, fa
     fake = fake_llm(boom)
     sid = _seed(db, make_session)
     with caplog.at_level("ERROR"):
-        asyncio.run(batch_processor._process_session_async(sid))
+        asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     assert len(fake.calls) == 1
     logged = " ".join(r.getMessage() for r in caplog.records)
@@ -81,20 +78,22 @@ def test_insights_failure_is_non_fatal(client, db, make_session, monkeypatch, fa
     assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}
 
 
-def test_insights_malformed_reply_is_normalised(client, db, make_session, monkeypatch, fake_llm):
+def test_insights_malformed_reply_is_normalised(
+    client, llm_registry, db, make_session, monkeypatch, fake_llm
+):
     _patch_scoring(monkeypatch)
     fake_llm(lambda s, u: {"summary": "ok", "common_gaps": "nope"})
     sid = _seed(db, make_session)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     ins = client.get(f"/api/screening/{sid}/results").json()["insights"]
     assert ins == {"summary": "ok", "common_gaps": [], "standouts": []}
 
 
-def test_insights_payload_has_no_resume_text(client, db, make_session, monkeypatch, fake_llm):
+def test_insights_payload_has_no_resume_text(client, llm_registry, db, make_session, monkeypatch, fake_llm):
     _patch_scoring(monkeypatch)
     fake = fake_llm(lambda system, user: dict(INSIGHTS))
     sid = _seed(db, make_session)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
 
     assert len(fake.calls) == 1
     prompt = fake.calls[0]["system"] + fake.calls[0]["user"]
@@ -103,21 +102,21 @@ def test_insights_payload_has_no_resume_text(client, db, make_session, monkeypat
     assert "no cloud experience" in prompt
 
 
-def test_no_scored_candidates_skips_insights(client, db, make_session, monkeypatch, fake_llm):
-    async def fail(text, criteria):
+def test_no_scored_candidates_skips_insights(client, llm_registry, db, make_session, monkeypatch, fake_llm):
+    async def fail(provider, text, criteria):
         raise RuntimeError("x")
 
     monkeypatch.setattr(batch_processor, "score_resume", fail)
     fake = fake_llm(lambda s, u: dict(INSIGHTS))
     sid = _seed(db, make_session, 2)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     assert len(fake.calls) == 0
     assert _session(sid).status == "completed"
 
 
-def test_batch_without_insights_patch_still_completes(client, db, make_session, monkeypatch):
+def test_batch_without_insights_patch_still_completes(client, llm_registry, db, make_session, monkeypatch):
     _patch_scoring(monkeypatch)  # insights hits the suite-wide LLM guard and fails harmlessly
     sid = _seed(db, make_session)
-    asyncio.run(batch_processor._process_session_async(sid))
+    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
     assert _session(sid).status == "completed"
     assert client.get(f"/api/screening/{sid}/results").json()["insights"] == {}

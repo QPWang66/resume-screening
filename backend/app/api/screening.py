@@ -7,12 +7,15 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from sqlmodel import Session, func, select
 
+from app.api.deps import get_llm
 from app.config import settings
 from app.database import get_session
 from app.domain.dedupe import text_fingerprint
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
 from app.domain.titles import session_title
+from app.llm import tasks
+from app.llm.registry import LLMRegistry
 from app.models.candidate import Candidate
 from app.models.session import CriteriaConversation, ScreeningSession
 from app.schemas.common import (
@@ -24,8 +27,6 @@ from app.schemas.common import (
     SessionResponse,
 )
 from app.services.batch_processor import clear_scoring_failed, process_session_background
-from app.services.llm.criteria import generate_criteria, refine_criteria
-from app.services.llm.interview import generate_interview_questions
 from app.services.pdf_extractor import extract_text_from_docx, extract_text_from_pdf
 
 router = APIRouter(prefix="/screening", tags=["screening"])
@@ -91,7 +92,9 @@ async def delete_screening_session(session_id: str, db: Session = Depends(get_se
 
 
 @router.post("/start", response_model=SessionResponse)
-async def start_screening(request: SessionCreate, session: Session = Depends(get_session)):
+async def start_screening(
+    request: SessionCreate, session: Session = Depends(get_session), llm: LLMRegistry = Depends(get_llm)
+):
     # Create session
     db_session = ScreeningSession(
         title=request.title,
@@ -103,22 +106,16 @@ async def start_screening(request: SessionCreate, session: Session = Depends(get
 
     # Generate initial criteria
     try:
-        criteria_output, usage = await generate_criteria(request.job_description, request.hr_notes or "")
-
-        # Validate that we got the expected fields
-        human_readable = criteria_output.get("human_readable")
-        structured = criteria_output.get("structured")
-
-        if not human_readable:
-            logger.error("LLM response missing 'human_readable'. Got keys: %s", list(criteria_output.keys()))
-            raise ValueError("LLM did not return human_readable criteria")
-
-        db_session.criteria_human_readable = human_readable
-        db_session.criteria_json = json.dumps(structured) if structured else "{}"
+        # CriteriaDraft requires human_readable: a reply without it is retried once, then rejected
+        draft, usage = await tasks.draft_criteria(
+            llm.provider, request.job_description, request.hr_notes or ""
+        )
+        db_session.criteria_human_readable = draft.human_readable
+        db_session.criteria_json = json.dumps(draft.structured) if draft.structured else "{}"
         db_session.status = "draft"
         # Track token usage
-        db_session.total_input_tokens = usage.get("input_tokens", 0)
-        db_session.total_output_tokens = usage.get("output_tokens", 0)
+        db_session.total_input_tokens = usage.input_tokens
+        db_session.total_output_tokens = usage.output_tokens
     except Exception as e:
         logger.exception("Failed to generate criteria")
         raise HTTPException(status_code=500, detail=f"Criteria generation failed: {e!s}") from e
@@ -275,7 +272,10 @@ async def import_past_applicants(session_id: str, db: Session = Depends(get_sess
 
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)
 async def refine_session_criteria(
-    session_id: str, request: CriteriaRefinementRequest, db: Session = Depends(get_session)
+    session_id: str,
+    request: CriteriaRefinementRequest,
+    db: Session = Depends(get_session),
+    llm: LLMRegistry = Depends(get_llm),
 ):
     session = db.get(ScreeningSession, session_id)
     if not session:
@@ -290,24 +290,25 @@ async def refine_session_criteria(
         .order_by(CriteriaConversation.created_at.asc())
     ).all()
 
-    conversation_history = [{"role": h.role, "message": h.message} for h in history_records]
+    history = [(h.role, h.message) for h in history_records]
 
     # Generate refinement
     try:
-        new_criteria, usage = await refine_criteria(
+        new_criteria, usage = await tasks.refine_criteria(
+            llm.provider,
             current_human=session.criteria_human_readable,
             current_json=current_json,
-            feedback=request.feedback or request.paste_criteria,
-            conversation_history=conversation_history,
+            request=request.feedback or request.paste_criteria,
+            history=history,
         )
 
         # update session
-        session.criteria_human_readable = new_criteria.get("human_readable")
-        session.criteria_json = json.dumps(new_criteria.get("structured"))
+        session.criteria_human_readable = new_criteria.human_readable
+        session.criteria_json = json.dumps(new_criteria.structured)
         session.criteria_version += 1
         # Accumulate token usage
-        session.total_input_tokens = (session.total_input_tokens or 0) + usage.get("input_tokens", 0)
-        session.total_output_tokens = (session.total_output_tokens or 0) + usage.get("output_tokens", 0)
+        session.total_input_tokens = (session.total_input_tokens or 0) + usage.input_tokens
+        session.total_output_tokens = (session.total_output_tokens or 0) + usage.output_tokens
 
         # If criteria changed after processing, mark as needing re-process
         if session.status == "completed":
@@ -323,8 +324,8 @@ async def refine_session_criteria(
 
         return {
             "criteria_human_readable": session.criteria_human_readable,
-            "criteria_json": new_criteria.get("structured"),
-            "changes_made": new_criteria.get("changes_made"),
+            "criteria_json": new_criteria.structured,
+            "changes_made": new_criteria.changes_made,
             "needs_reprocess": session.status == "criteria_updated",
         }
     except Exception as e:
@@ -334,7 +335,10 @@ async def refine_session_criteria(
 
 @router.post("/{session_id}/process")
 async def process_resumes(
-    session_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_session)
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_session),
+    llm: LLMRegistry = Depends(get_llm),
 ):
     session = db.get(ScreeningSession, session_id)
     if not session:
@@ -371,7 +375,7 @@ async def process_resumes(
     db.add(session)
     db.commit()
 
-    background_tasks.add_task(process_session_background, session_id)
+    background_tasks.add_task(process_session_background, session_id, llm)
 
     return {"status": "processing_started", "is_reprocess": is_reprocess}
 
@@ -492,7 +496,12 @@ async def get_candidate_detail(session_id: str, candidate_id: str, db: Session =
 
 
 @router.post("/{session_id}/candidate/{candidate_id}/interview-questions", response_model=dict)
-async def suggest_interview_questions(session_id: str, candidate_id: str, db: Session = Depends(get_session)):
+async def suggest_interview_questions(
+    session_id: str,
+    candidate_id: str,
+    db: Session = Depends(get_session),
+    llm: LLMRegistry = Depends(get_llm),
+):
     candidate = db.get(Candidate, candidate_id)
     if not candidate or candidate.session_id != session_id:
         raise HTTPException(status_code=404, detail="Candidate not found")
@@ -503,7 +512,8 @@ async def suggest_interview_questions(session_id: str, candidate_id: str, db: Se
     category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
     resume_text = redact_pii(candidate.original_text) if session.blind_mode else candidate.original_text
     try:
-        questions, usage = await generate_interview_questions(
+        questions, usage = await tasks.suggest_interview_questions(
+            llm.provider,
             criteria=json.loads(session.criteria_json) if session.criteria_json else {},
             concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else [],
             category_scores=category_scores,
@@ -516,23 +526,22 @@ async def suggest_interview_questions(session_id: str, candidate_id: str, db: Se
             status_code=502, detail="The AI did not return usable questions. Try again."
         ) from None
 
-    session.total_input_tokens = (session.total_input_tokens or 0) + usage.get("input_tokens", 0)
-    session.total_output_tokens = (session.total_output_tokens or 0) + usage.get("output_tokens", 0)
-    session.total_cache_creation_tokens = (session.total_cache_creation_tokens or 0) + usage.get(
-        "cache_creation_input_tokens", 0
-    )
-    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.get(
-        "cache_read_input_tokens", 0
-    )
+    session.total_input_tokens = (session.total_input_tokens or 0) + usage.input_tokens
+    session.total_output_tokens = (session.total_output_tokens or 0) + usage.output_tokens
+    session.total_cache_creation_tokens = (
+        session.total_cache_creation_tokens or 0
+    ) + usage.cache_creation_input_tokens
+    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.cache_read_input_tokens
     if not questions:
         db.add(session)
         db.commit()
         raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
-    candidate.interview_questions_json = json.dumps(questions)
+    stored = [q.model_dump() for q in questions]
+    candidate.interview_questions_json = json.dumps(stored)
     db.add(candidate)
     db.add(session)
     db.commit()
-    return {"questions": questions}
+    return {"questions": stored}
 
 
 @router.patch("/{session_id}/candidate/{candidate_id}", response_model=dict)

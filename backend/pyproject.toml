@@ -14,7 +14,6 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fa
 "app/api/*.py" = ["ASYNC230", "ASYNC240"]
 # Late imports are deliberate (avoid circular imports / load order)
 "app/main.py" = ["E402"]
-"app/services/llm/client.py" = ["E402"]
 # SQLModel relationship targets are string forward references
 "app/models/*.py" = ["F821"]
 # Prompt templates: long lines and blank-line whitespace are part of the prompt text
