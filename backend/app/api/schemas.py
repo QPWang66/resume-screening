@@ -1,7 +1,7 @@
 """Request and response bodies of the HTTP API. The frontend reads these field names: keep them stable."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -65,3 +65,9 @@ class UploadReport(BaseModel):
 class ImportReport(BaseModel):
     imported: int
     skipped_duplicates: int
+
+
+# --- Screening runs ---
+class RunRequested(BaseModel):
+    status: Literal["processing_started"] = "processing_started"
+    is_reprocess: bool

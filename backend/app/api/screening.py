@@ -1,7 +1,6 @@
 import logging
 import os
 import shutil
-from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
@@ -13,6 +12,7 @@ from app.api.schemas import (
     CriteriaRefinementRequest,
     CriteriaRefinementResponse,
     ImportReport,
+    RunRequested,
     SessionCreate,
     SessionResponse,
     UploadReport,
@@ -26,10 +26,12 @@ from app.domain.redact import redact_pii
 from app.domain.titles import session_title
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
+from app.repositories.jobs import JobRepository
 from app.schemas.common import CandidateDetailResponse, CandidateReviewUpdate
-from app.services.batch_processor import clear_scoring_failed, process_session_background
+from app.services.batch_processor import process_session_background
 from app.services.criteria import CriteriaService
 from app.services.intake import IncomingFile, IntakeService
+from app.services.processing import ProcessingService
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
@@ -153,51 +155,17 @@ async def refine_session_criteria(
     )
 
 
-@router.post("/{session_id}/process")
+@router.post("/{session_id}/process", response_model=RunRequested)
 async def process_resumes(
     session_id: str,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_session),
     llm: LLMRegistry = Depends(get_llm),
 ):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    # Check if this is a re-process (criteria updated after completion)
-    is_reprocess = session.status == SessionStatus.CRITERIA_UPDATED
-
-    if is_reprocess:
-        # Reset candidate scores for re-processing
-        candidates = db.query(Candidate).filter(Candidate.session_id == session_id).all()
-        for c in candidates:
-            c.passed_dealbreakers = None
-            c.rejection_reason = None
-            c.final_score = None
-            c.one_liner = None
-            c.category_scores = None
-            c.strengths = None
-            c.concerns = None
-            c.highlights = None
-            c.processed_at = None
-            c.interview_questions = None
-            c.scored_model = None
-            c.scored_criteria_version = None
-            clear_scoring_failed(c)
-            db.add(c)
-        # Reset session counters but keep token usage (cumulative)
-        session.processed_count = 0
-        session.qualified_count = 0
-        session.insights = None
-
-    session.status = SessionStatus.PROCESSING
-    session.criteria_locked_at = datetime.now(UTC)
-    db.add(session)
-    db.commit()
-
+    with http_errors():
+        run = ProcessingService(db, JobRepository(db)).request_run(session_id)
     background_tasks.add_task(process_session_background, session_id, llm)
-
-    return {"status": "processing_started", "is_reprocess": is_reprocess}
+    return run
 
 
 @router.get("/{session_id}/results", response_model=dict)  # Using dict for flexibility with insights

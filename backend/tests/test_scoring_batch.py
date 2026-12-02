@@ -162,6 +162,64 @@ def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session
         assert s.get(Candidate, ocr_id).extraction_warning == "OCR used"
 
 
+def test_process_route_queues_then_runs_and_closes_the_job(
+    client, llm_registry, db, make_session, monkeypatch
+):
+    from sqlmodel import select
+
+    from app.db.tables import Job
+
+    seen = []
+
+    async def fake(provider, text, criteria):
+        with Session(engine) as s:
+            seen.append(s.get(ScreeningSession, sid).status)
+        return RESULT, USAGE
+
+    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    sid = _seed(db, make_session, 1)
+    db.get(ScreeningSession, sid).status = "draft"
+    db.commit()
+
+    r = client.post(f"/api/screening/{sid}/process")  # TestClient runs the background task too
+    assert r.json() == {"status": "processing_started", "is_reprocess": False}
+    assert seen == ["processing"]
+    sess, _ = _load(sid)
+    assert sess.status == "completed"
+    with Session(engine) as s:
+        assert [j.status for j in s.exec(select(Job).where(Job.session_id == sid)).all()] == ["done"]
+
+
+def test_process_route_refuses_busy_or_empty_sessions(client, db, make_session):
+    busy = _seed(db, make_session, 1)  # seeded as processing
+    r = client.post(f"/api/screening/{busy}/process")
+    assert r.status_code == 409 and r.json()["detail"] == "Cannot start screening while screening is running"
+    empty = make_session(db)
+    r = client.post(f"/api/screening/{empty}/process")
+    assert r.status_code == 409 and r.json()["detail"] == "Upload at least one resume first"
+    assert client.post("/api/screening/nope/process").status_code == 404
+
+
+def test_crash_fails_session_and_its_job(client, llm_registry, db, make_session, monkeypatch):
+    from app.db.tables import Job
+
+    sid = _seed(db, make_session, 1)
+    job = Job(session_id=sid)
+    db.add(job)
+    db.commit()
+
+    async def boom(session_id, llm):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(batch_processor, "_process_session_async", boom)
+    asyncio.run(batch_processor.process_session_background(sid, llm_registry))
+
+    with Session(engine) as s:
+        assert s.get(ScreeningSession, sid).status == "failed"
+        failed = s.get(Job, job.id)
+        assert (failed.status, failed.error) == ("failed", "RuntimeError")
+
+
 def test_scoring_failure_keeps_real_extraction_warning():
     c = Candidate(session_id="x", filename="a.pdf", extraction_warning="OCR used")
     batch_processor.mark_scoring_failed(c)

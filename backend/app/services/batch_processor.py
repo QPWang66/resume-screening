@@ -1,33 +1,51 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Coroutine
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.config import settings
 from app.db.engine import engine
 from app.db.tables import Candidate, ScreeningSession
 from app.domain.enums import SessionStatus
 from app.domain.errors import LLMUnavailable
+from app.domain.models import ScoreResult
 from app.domain.redact import redact_pii
+from app.domain.state import transition
 from app.domain.usage import TokenUsage
 from app.domain.warnings import with_scoring_failed, without_scoring_failed
 from app.llm.provider import LLMProvider
 from app.llm.registry import NO_PROVIDER, LLMRegistry
 from app.llm.tasks import score_resume, summarise_pool
+from app.repositories.jobs import JobRepository
 
 logger = logging.getLogger(__name__)
 
 
-def mark_scoring_failed(candidate) -> None:
+Scored = tuple[str, ScoreResult | None, TokenUsage]
+
+
+def mark_scoring_failed(candidate: Candidate) -> None:
     candidate.extraction_warning = with_scoring_failed(candidate.extraction_warning)
 
 
-def clear_scoring_failed(candidate) -> None:
+def clear_scoring_failed(candidate: Candidate) -> None:
     candidate.extraction_warning = without_scoring_failed(candidate.extraction_warning)
 
 
-async def process_session_background(session_id: str, llm: LLMRegistry):
+def _finish_jobs(db: Session, session_id: str, error: str | None = None) -> None:
+    """Close the session's queued job rows: this processor runs the work itself, it never claims them."""
+    jobs = JobRepository(db)
+    while (job := jobs.active_for_session(session_id)) is not None:
+        if error is None:
+            jobs.mark_done(job.id)
+        else:
+            jobs.mark_failed(job.id, error)
+
+
+async def process_session_background(session_id: str, llm: LLMRegistry) -> None:
     """
     Runs on the server's own event loop (FastAPI awaits async background tasks there).
     Don't move this to a thread with asyncio.run: the async LLM client's pooled
@@ -35,7 +53,7 @@ async def process_session_background(session_id: str, llm: LLMRegistry):
     """
     try:
         await _process_session_async(session_id, llm)
-    except Exception:
+    except Exception as e:
         # Without this the session sits in "processing" forever and the UI spins
         logger.exception("Batch processing crashed for session %s", session_id)
         with Session(engine) as db:
@@ -43,10 +61,11 @@ async def process_session_background(session_id: str, llm: LLMRegistry):
             if session:
                 session.status = SessionStatus.FAILED
                 db.add(session)
-                db.commit()
+            _finish_jobs(db, session_id, type(e).__name__)
+            db.commit()
 
 
-async def _process_session_async(session_id: str, llm: LLMRegistry):
+async def _process_session_async(session_id: str, llm: LLMRegistry) -> None:
     """
     Background task to process all resumes in a session.
     Tracks token usage across all LLM calls.
@@ -57,8 +76,12 @@ async def _process_session_async(session_id: str, llm: LLMRegistry):
         session = db.get(ScreeningSession, session_id)
         if not session:
             return
+        if session.status == SessionStatus.QUEUED:
+            session.status = transition(session.status, SessionStatus.PROCESSING)
+            db.add(session)
+            db.commit()
 
-        candidates = db.query(Candidate).filter(Candidate.session_id == session_id).all()
+        candidates = db.exec(select(Candidate).where(Candidate.session_id == session_id)).all()
         criteria = session.criteria or {}
 
         # Provider and stamp captured once so a mid-batch config change can't produce a mixed
@@ -75,7 +98,7 @@ async def _process_session_async(session_id: str, llm: LLMRegistry):
         qualified = 0
         semaphore = asyncio.Semaphore(max(1, settings.SCORING_CONCURRENCY))
 
-        async def score_one(candidate_id: str, text: str):
+        async def score_one(candidate_id: str, text: str) -> Scored:
             """Runs concurrently. Only awaits the LLM and returns data: it must
             never touch ORM objects or the DB session."""
             async with semaphore:
@@ -90,13 +113,13 @@ async def _process_session_async(session_id: str, llm: LLMRegistry):
 
         by_id = {c.id: c for c in candidates}
         blind = bool(session.blind_mode)
-        tasks = [
+        tasks: list[Coroutine[Any, Any, Scored]] = [
             score_one(c.id, redact_pii(c.original_text) if blind else c.original_text)
             for c in candidates
             if c.original_text
         ]
 
-        async def results():
+        async def results() -> AsyncIterator[Scored]:
             """Score the first resume alone so it writes the prompt cache (the
             shared system prompt), then run the rest concurrently and read it."""
             if not tasks:
@@ -165,6 +188,7 @@ async def _process_session_async(session_id: str, llm: LLMRegistry):
 
         session.status = SessionStatus.COMPLETED
         db.add(session)
+        _finish_jobs(db, session_id)
         db.commit()
 
         # Log with cache savings info
