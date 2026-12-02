@@ -6,6 +6,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel, select
 
 from app.db.engine import make_engine
@@ -16,6 +17,7 @@ from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
 from app.domain.warnings import SCORING_FAILED_WARNING
 from app.llm.registry import LLMRegistry
+from app.repositories.jobs import JobRepository
 from app.services import scoring
 from app.services.processing import ProcessingService
 from app.services.scoring import ScoringRunner
@@ -335,6 +337,56 @@ def test_crash_marks_session_failed(engine, caplog):
     assert _session(engine, sid).status == SessionStatus.FAILED
     [record] = [r for r in caplog.records if r.name == "app.workers.job_worker"]
     assert record.exc_info is not None and sid in record.getMessage()
+
+
+def test_job_stays_running_when_marking_it_done_fails(engine, llm, scored, monkeypatch, caplog):
+    sid = _seed(engine, SessionStatus.QUEUED)
+    _add_job(engine, sid)
+
+    def locked(self, job_id):
+        raise OperationalError("UPDATE jobs", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(JobRepository, "mark_done", locked)
+    with caplog.at_level("ERROR"):
+        asyncio.run(_worker(engine, llm).run_until_idle())  # raises nothing
+
+    assert _session(engine, sid).status == SessionStatus.COMPLETED
+    assert [j.status for j in _jobs(engine, sid)] == [JobStatus.RUNNING]  # the next start closes it
+    assert any("Could not mark job" in r.getMessage() for r in caplog.records)
+
+
+def test_failed_commit_cancels_and_awaits_the_calls_still_running(engine, llm, monkeypatch):
+    sid = _seed(engine, SessionStatus.QUEUED, n=4)
+    calls: list[str] = []
+    cancelled: list[str] = []
+
+    async def score(provider, text, criteria):
+        calls.append(text)
+        if len(calls) <= 2:
+            return RESULT, TokenUsage.ZERO
+        try:
+            await asyncio.Event().wait()  # the last two never finish on their own
+        except asyncio.CancelledError:
+            cancelled.append(text)
+            raise
+
+    applied = []
+
+    def apply_then_fail(c, *args):
+        applied.append(c.id)
+        if len(applied) == 2:
+            raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(scoring, "score_resume", score)
+    monkeypatch.setattr(scoring, "_apply", apply_then_fail)
+
+    async def scenario():
+        with pytest.raises(RuntimeError):
+            await ScoringRunner(engine, llm, concurrency=3).run(Job(session_id=sid))
+        return sorted(cancelled)  # read before anything else gets a turn on the loop
+
+    assert asyncio.run(scenario()) == sorted(calls[2:])
+    assert len(calls) == 4
 
 
 def test_stop_leaves_job_running_for_the_next_start(engine, llm, monkeypatch):

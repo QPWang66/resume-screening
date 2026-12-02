@@ -1,8 +1,9 @@
 """Scoring a session's resumes: the work one job does. The job worker decides when it runs."""
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -116,22 +117,24 @@ class ScoringRunner:
             len(kept),
         )
 
-        # All ORM mutation and commits happen here, in a single consumer loop.
-        async for candidate_id, result, usage in self._score_all(provider, criteria, texts):
-            candidate = by_id[candidate_id]
-            if result is not None:
-                _apply(candidate, result, scored_model, criteria_version)
-                processed += 1
-                if result.passed_dealbreakers:
-                    qualified += 1
-            else:
-                candidate.extraction_warning = with_scoring_failed(candidate.extraction_warning)
-            session.add_usage(usage)
-            session.processed_count = processed
-            session.qualified_count = qualified
-            db.add(session)
-            db.add(candidate)
-            db.commit()  # per result, so the UI sees progress
+        # All ORM mutation and commits happen here, in a single consumer loop. aclosing: if this
+        # loop raises (a failed commit), the scoring calls still running are cancelled right away.
+        async with contextlib.aclosing(self._score_all(provider, criteria, texts)) as results:
+            async for candidate_id, result, usage in results:
+                candidate = by_id[candidate_id]
+                if result is not None:
+                    _apply(candidate, result, scored_model, criteria_version)
+                    processed += 1
+                    if result.passed_dealbreakers:
+                        qualified += 1
+                else:
+                    candidate.extraction_warning = with_scoring_failed(candidate.extraction_warning)
+                session.add_usage(usage)
+                session.processed_count = processed
+                session.qualified_count = qualified
+                db.add(session)
+                db.add(candidate)
+                db.commit()  # per result, so the UI sees progress
 
         await self._add_insights(session, candidates, provider, criteria)
         session.status = transition(session.status, SessionStatus.COMPLETED)
@@ -150,7 +153,7 @@ class ScoringRunner:
 
     async def _score_all(
         self, provider: LLMProvider | None, criteria: dict[str, Any], texts: list[tuple[str, str]]
-    ) -> AsyncIterator[Scored]:
+    ) -> AsyncGenerator[Scored, None]:
         """Score the first resume alone so it writes the prompt cache (the shared system prompt),
         then the rest concurrently, at most `concurrency` at a time, yielding in completion order."""
         semaphore = asyncio.Semaphore(self._concurrency)
@@ -176,8 +179,11 @@ class ScoringRunner:
             for next_done in asyncio.as_completed(rest):
                 yield await next_done
         finally:
-            for task in rest:  # the job was cancelled (worker stopping): don't leave calls running
+            # The job was cancelled (worker stopping) or the consumer failed: stop the calls still
+            # running and wait for them, so none outlives the run
+            for task in rest:
                 task.cancel()
+            await asyncio.gather(*rest, return_exceptions=True)
 
     async def _add_insights(
         self,

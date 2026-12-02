@@ -126,9 +126,13 @@ class JobWorker:
             logger.exception("Scoring job %s for session %s crashed", job.id, job.session_id)
             self._fail(job, type(e).__name__)
             return
-        with session_scope(self._engine) as db:
-            JobRepository(db).mark_done(job.id)
-            db.commit()
+        try:
+            with session_scope(self._engine) as db:
+                JobRepository(db).mark_done(job.id)
+                db.commit()
+        except Exception:
+            # The run itself finished: the job stays `running` and the next start closes it
+            logger.exception("Could not mark job %s done", job.id)
 
     def _fail(self, job: Job, error: str) -> None:
         """Without this the session would sit in `processing` and the UI would spin forever."""
