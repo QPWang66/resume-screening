@@ -1,3 +1,5 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,7 +32,9 @@ class Settings(BaseSettings):
     LLM_PRICE_CACHE_WRITE_PER_MTOK: float | None = None
     LLM_PRICE_CACHE_READ_PER_MTOK: float | None = None
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
-
-
-settings = Settings()
+    # The env file is read relative to the working directory. RESUME_SCREENER_ENV_FILE names
+    # another one; the test suite points it at a file that doesn't exist, so a developer's .env
+    # (and its API key) never reaches a test.
+    model_config = SettingsConfigDict(
+        env_file=os.environ.get("RESUME_SCREENER_ENV_FILE", ".env"), env_file_encoding="utf-8"
+    )

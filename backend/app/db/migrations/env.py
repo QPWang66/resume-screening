@@ -8,7 +8,7 @@ from sqlalchemy import Connection
 from sqlmodel import SQLModel
 
 import app.db.tables  # noqa: F401  (registers the tables; only autogenerate reads the metadata)
-from app.core.config import settings
+from app.core.config import Settings
 from app.db.engine import make_engine
 
 config = context.config
@@ -33,7 +33,7 @@ connection = config.attributes.get("connection")
 if connection is not None:
     _run(connection)
 else:
-    engine = make_engine(settings.DATABASE_URL)
+    engine = make_engine(Settings().DATABASE_URL)
     try:
         with engine.begin() as conn:
             _run(conn)

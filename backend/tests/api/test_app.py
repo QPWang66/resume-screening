@@ -29,12 +29,21 @@ def test_create_app_builds_an_independent_app(tmp_path, monkeypatch):
         assert app.state.engine.url.database == str(tmp_path / "other.db")
 
 
-def test_suite_app_ignores_the_local_env_file(settings, llm_registry):
-    # conftest builds the shared app from defaults: a developer's .env key or tuning never applies
-    assert settings == Settings(
-        _env_file=None, DATABASE_URL=settings.DATABASE_URL, UPLOAD_DIR=settings.UPLOAD_DIR
-    )
-    assert settings.ANTHROPIC_API_KEY is None
+def test_no_settings_in_the_run_read_the_local_env_file(settings, llm_registry):
+    """The suite's app, `app.main.app` (built at import) and a bare Settings() all have default
+    values, the temporary database and no API key. Booleans only: a failure must not print a key."""
+    import app.core.config
+    import app.main
+
+    assert not hasattr(app.core.config, "settings")  # no import-time Settings() left to leak
+    defaults = Settings.model_construct().model_dump(exclude={"DATABASE_URL", "UPLOAD_DIR"})
+    for s in (settings, app.main.app.state.settings, Settings()):
+        uses_temp_db = s.DATABASE_URL == settings.DATABASE_URL and "resume-screener-tests-" in s.DATABASE_URL
+        has_key = s.ANTHROPIC_API_KEY is not None
+        all_defaults = s.model_dump(exclude={"DATABASE_URL", "UPLOAD_DIR"}) == defaults
+        assert uses_temp_db
+        assert not has_key
+        assert all_defaults
     llm_registry.override(None)
     with pytest.raises(LLMUnavailable):
         _ = llm_registry.provider  # no real provider behind the test override

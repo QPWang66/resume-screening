@@ -156,6 +156,7 @@ All settings are environment variables (`.env`). The LLM settings can also be ch
 | `UPLOAD_DIR` | `../data/uploads` | |
 | `MAX_UPLOAD_MB` | `20` | Per-file limit |
 | `LOG_LEVEL` | `INFO` | Logs go to stdout, each line tagged with its request ID |
+| `RESUME_SCREENER_ENV_FILE` | `.env` | Which env file to read, relative to the working directory (a real environment variable, not read from the file) |
 | `LLM_PRICE_INPUT_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
 | `LLM_PRICE_OUTPUT_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
 | `LLM_PRICE_CACHE_WRITE_PER_MTOK` | unset | Copy from your provider's pricing page; unset shows token counts only |
