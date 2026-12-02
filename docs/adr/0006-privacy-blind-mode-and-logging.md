@@ -39,8 +39,10 @@ exposed through CORS) so a user can quote it in a bug report.
 `base_url` from the query string; the stored key is sent only to the URL it was saved with,
 never to one a caller names, and a key saved for one provider is never reused for another.
 
-**Network exposure.** `START.bat` and Docker bind the API to `127.0.0.1`. There is no
-authentication, and the README says not to expose the app without adding it.
+**Network exposure.** `START.bat` binds the server to `127.0.0.1:8000`. Docker publishes the
+backend on `127.0.0.1:8000` and the nginx UI, which proxies `/api`, on `127.0.0.1:3000`, so
+neither port reaches the API from the network. There is no authentication, and the README says
+not to expose the app without adding it.
 
 ## Consequences
 

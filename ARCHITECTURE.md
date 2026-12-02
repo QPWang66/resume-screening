@@ -44,8 +44,9 @@ flowchart LR
 ```
 
 `START.bat` runs exactly this, bound to `127.0.0.1:8000`. The Docker setup puts the UI behind
-nginx on port 3000 and proxies `/api` to the same backend. There is no authentication; the app
-is not meant to be reachable from a network.
+nginx, published on `127.0.0.1:3000`, which proxies `/api` to the same backend (itself published
+on `127.0.0.1:8000`). Both setups listen on localhost only: there is no authentication, so the
+app must not be reachable from a network until some is added.
 
 ## Backend layers
 

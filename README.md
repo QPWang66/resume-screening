@@ -195,7 +195,7 @@ data/              SQLite DB, uploads, saved LLM settings (gitignored)
 Resumes are personal data. Handle them that way.
 
 - **Local-first:** with Ollama, nothing leaves your machine. With Claude, resume text is sent to Anthropic's API.
-- **No authentication:** this is a single-user, localhost tool. `START.bat` and Docker bind the API to `127.0.0.1` only. Don't expose it to a network without adding auth.
+- **No authentication:** this is a single-user, localhost tool. `START.bat` serves on `127.0.0.1:8000`; Docker publishes the UI (which proxies `/api`) on `127.0.0.1:3000` and the backend on `127.0.0.1:8000`. Nothing listens beyond localhost. Don't expose it to a network without adding auth.
 - **Nothing personal in logs:** resume text, raw model output and SQL parameters are never logged.
 - Uploads are restricted to PDF and Word files, size-capped, and stored under generated filenames.
 - `.env`, `data/` (database, uploads, saved API key) and `resumes/` are all gitignored. Never commit candidate files or API keys.
