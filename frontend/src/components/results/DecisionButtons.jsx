@@ -1,4 +1,3 @@
-import React from 'react';
 import { ThumbsUp, HelpCircle, ThumbsDown } from 'lucide-react';
 
 const OPTIONS = [

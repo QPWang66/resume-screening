@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Send, CheckCircle, Edit3, MessageSquare, User, Sparkles } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Send, CheckCircle, Edit3, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function CriteriaChat({ criteria, onRefine, onConfirm, isLoading }) {

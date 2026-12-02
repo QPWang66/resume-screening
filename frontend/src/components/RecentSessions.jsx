@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { History, Trash2, ChevronRight } from 'lucide-react';
 import { API_BASE } from '../config';
 import { errorDetail } from '../api';

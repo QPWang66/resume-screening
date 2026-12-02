@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { FileText, Download, Filter, Search, BarChart3, SlidersHorizontal, AlertTriangle, Zap, DollarSign, Hash, EyeOff } from 'lucide-react';
+import { useState } from 'react';
+import { FileText, Download, SlidersHorizontal, AlertTriangle, Zap, DollarSign, Hash, EyeOff } from 'lucide-react';
 import CandidateCard from './CandidateCard';
 import { API_BASE } from '../../config';
 

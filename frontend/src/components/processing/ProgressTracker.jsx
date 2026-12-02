@@ -1,5 +1,4 @@
-import React, { useEffect } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 
 export default function ProgressTracker({ session, onComplete }) {

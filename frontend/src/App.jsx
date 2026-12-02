@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import UploadZone from './components/upload/UploadZone';
 import CriteriaChat from './components/criteria/CriteriaChat';
 import ProgressTracker from './components/processing/ProgressTracker';
