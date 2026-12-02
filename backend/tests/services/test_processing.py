@@ -93,3 +93,17 @@ def test_rerun_of_completed_session_keeps_scores(db, make_session):
     assert _service(db).request_run(sid).is_reprocess is False
     db.expire_all()
     assert db.exec(select(Candidate).where(Candidate.session_id == sid)).one().final_score == 80
+
+
+def test_request_run_conflicts_when_an_active_job_slipped_past_the_status_check(db, make_session):
+    # Two requests that both passed ensure_idle: the database lets only one job in
+    sid = _seed(db, make_session, status=SessionStatus.COMPLETED)
+    db.add(Job(session_id=sid))
+    db.commit()
+
+    with pytest.raises(Conflict, match=r"^Cannot start screening while screening is running$"):
+        _service(db).request_run(sid)
+
+    db.expire_all()
+    assert db.get(ScreeningSession, sid).status == SessionStatus.COMPLETED  # rolled back
+    assert len(_jobs(db, sid)) == 1

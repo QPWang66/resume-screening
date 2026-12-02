@@ -2,12 +2,16 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select as sa_select
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from app.db.tables import Job
 from app.domain.enums import JobStatus
+from app.domain.state import busy_conflict
 
 INTERRUPTED_ERROR = "Interrupted too many times"
+# SQLite's message when uq_jobs_active_session refuses a second queued/running job
+_ACTIVE_JOB_TAKEN = "UNIQUE constraint failed: jobs.session_id"
 
 
 def _now() -> datetime:
@@ -19,9 +23,16 @@ class JobRepository:
         self.db = db
 
     def enqueue(self, session_id: str, *, resumed: bool = False) -> Job:
+        """Raises Conflict if the session already has a queued or running job. The failed flush
+        spoils the unit of work: the caller must roll back."""
         job = Job(session_id=session_id, resumed=resumed)
         self.db.add(job)
-        self.db.flush()
+        try:
+            self.db.flush()
+        except IntegrityError as e:
+            if _ACTIVE_JOB_TAKEN not in str(e.orig):
+                raise
+            raise busy_conflict("start screening") from None
         return job
 
     def claim_next(self) -> Job | None:

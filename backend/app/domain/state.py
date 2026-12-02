@@ -28,6 +28,10 @@ def transition(current: str, target: SessionStatus) -> SessionStatus:
     return target
 
 
+def busy_conflict(action: str) -> Conflict:
+    return Conflict(f"Cannot {action} while screening is running")
+
+
 def ensure_idle(current: str, action: str) -> None:
     if current in BUSY:
-        raise Conflict(f"Cannot {action} while screening is running")
+        raise busy_conflict(action)

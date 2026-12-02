@@ -41,6 +41,11 @@ class ProcessingService:
         s.status = transition(s.status, SessionStatus.QUEUED)
         s.criteria_locked_at = datetime.now(UTC)
         self.sessions.add(s)
-        self.jobs.enqueue(session_id)
+        try:
+            # Another request got past ensure_idle at the same time; the database let only one in
+            self.jobs.enqueue(session_id)
+        except Conflict:
+            self.db.rollback()
+            raise
         self.db.commit()
         return RunRequested(is_reprocess=is_reprocess)

@@ -17,7 +17,7 @@ from app.domain.enums import Decision, JobStatus, SessionStatus
 from app.domain.usage import TokenUsage
 
 LEGACY_SQL = Path(__file__).with_name("legacy_schema.sql")
-HEAD = "0002"
+HEAD = "0003"
 
 
 @pytest.fixture
@@ -119,6 +119,23 @@ def test_migrations_match_models(engine_for):
         assert compare_metadata(ctx, SQLModel.metadata) == []
 
 
+def test_partial_index_matches_model(engine_for):
+    """compare_metadata ignores an index's WHERE clause, so compare the SQLite DDL itself."""
+    migrated, created = engine_for("migrated.db"), engine_for("created.db")
+    upgrade_database(migrated)
+    SQLModel.metadata.create_all(created)
+
+    def ddl(engine):
+        with engine.connect() as conn:
+            sql = conn.execute(
+                text("SELECT sql FROM sqlite_master WHERE name = 'uq_jobs_active_session'")
+            ).scalar_one()
+        return " ".join(sql.replace('"', "").split())
+
+    assert ddl(migrated) == ddl(created)
+    assert ddl(migrated).endswith("WHERE status IN ('queued', 'running')")
+
+
 def test_status_roundtrip_stores_lowercase(db, make_session):
     sid = make_session(db, status=SessionStatus.QUEUED)
     db.add(Candidate(session_id=sid, filename="a.pdf", decision=Decision.SHORTLIST))
@@ -170,3 +187,58 @@ def test_job_defaults_and_session_foreign_key(db, make_session):
     with pytest.raises(IntegrityError):  # PRAGMA foreign_keys=ON
         db.commit()
     db.rollback()
+
+
+def test_jobs_allow_one_active_run_per_session(engine_for):
+    engine = engine_for()
+    upgrade_database(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO screening_sessions (id, job_description, keep_count, criteria_version, total_resumes, processed_count, qualified_count, total_input_tokens, total_output_tokens, total_cache_creation_tokens, total_cache_read_tokens, status, blind_mode, created_at) VALUES ('s', 'jd', 1, 1, 0, 0, 0, 0, 0, 0, 0, 'queued', 0, '2026-01-01')"
+            )
+        )
+
+    def add(job_id: str, status: str) -> None:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO jobs (id, session_id, status, resumed, attempts, created_at) VALUES (:id, 's', :st, 0, 0, '2026-01-01')"
+                ),
+                {"id": job_id, "st": status},
+            )
+
+    add("done-1", "done")
+    add("done-2", "done")  # finished runs don't count
+    add("active", "running")
+    with pytest.raises(IntegrityError):
+        add("second", "queued")
+
+
+def test_upgrade_retires_duplicate_active_jobs(engine_for):
+    """A database at 0002 may already hold two active jobs for one session; the oldest keeps running."""
+    engine = engine_for()
+    upgrade_database(engine, "0002")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO screening_sessions (id, job_description, keep_count, criteria_version, total_resumes, processed_count, qualified_count, total_input_tokens, total_output_tokens, total_cache_creation_tokens, total_cache_read_tokens, status, blind_mode, created_at) VALUES ('s', 'jd', 1, 1, 0, 0, 0, 0, 0, 0, 0, 'queued', 0, '2026-01-01')"
+            )
+        )
+        for job_id, status, created in [
+            ("old", "queued", "2026-01-01 00:00:00"),
+            ("new", "queued", "2026-01-02 00:00:00"),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO jobs (id, session_id, status, resumed, attempts, created_at) VALUES (:id, 's', :st, 0, 0, :c)"
+                ),
+                {"id": job_id, "st": status, "c": created},
+            )
+
+    upgrade_database(engine)
+
+    with engine.connect() as conn:
+        rows = dict(conn.execute(text("SELECT id, status FROM jobs")).all())
+        assert rows == {"old": "queued", "new": "failed"}
+        assert conn.execute(text("SELECT finished_at FROM jobs WHERE id = 'new'")).scalar_one() is not None

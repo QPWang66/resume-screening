@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, Index
+from sqlalchemy import JSON, Column, Index, text
 from sqlmodel import AutoString, Field, Relationship, SQLModel
 
 from app.domain.enums import Decision, JobStatus, SessionStatus
@@ -133,7 +133,16 @@ class Job(SQLModel, table=True):
     a restart is picked up again."""
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status_created_at", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_jobs_status_created_at", "status", "created_at"),
+        # One run at a time per session, enforced by the database whatever the request timing
+        Index(
+            "uq_jobs_active_session",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+        ),
+    )
 
     id: str = Field(default_factory=_new_id, primary_key=True)
     session_id: str = Field(foreign_key="screening_sessions.id")
