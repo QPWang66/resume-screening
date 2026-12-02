@@ -33,7 +33,7 @@ class CriteriaService:
                 self.llm.provider, req.job_description, req.hr_notes or ""
             )
         except (LLMUnavailable, LLMBadOutput) as e:
-            logger.exception("Failed to generate criteria")
+            logger.error("Failed to generate criteria: %s", type(e).__name__)
             raise type(e)(f"{DRAFT_FAILED}: {e.message}") from None
         s = ScreeningSession(
             title=req.title,
@@ -67,8 +67,8 @@ class CriteriaService:
                 request=feedback,
                 history=history,
             )
-        except DomainError:
-            logger.exception("Criteria refinement failed")
+        except DomainError as e:
+            logger.error("Criteria refinement failed: %s", type(e).__name__)
             raise
 
         s.criteria_human_readable = refined.human_readable

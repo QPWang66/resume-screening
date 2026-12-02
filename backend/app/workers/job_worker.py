@@ -122,7 +122,8 @@ class JobWorker:
         try:
             await self._runner.run(job)
         except Exception as e:
-            # Exceptions from the LLM layer carry no resume text or model output (raised `from None`)
+            # The traceback carries no resume text or model output: the LLM layer raises its errors
+            # `from None`, and SQL errors hide their parameters (see make_engine)
             logger.exception("Scoring job %s for session %s crashed", job.id, job.session_id)
             self._fail(job, type(e).__name__)
             return

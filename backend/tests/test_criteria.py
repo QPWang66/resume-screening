@@ -70,5 +70,5 @@ def test_unusable_reply_never_reaches_logs_even_via_tracebacks(client, fake_llm,
 
     fmt = logging.Formatter("%(name)s %(levelname)s %(message)s")
     logged = "\n".join(fmt.format(rec) for rec in caplog.records)  # includes exception tracebacks
-    assert "Failed to generate criteria" in logged  # the route's logger.exception did run
+    assert "Failed to generate criteria: LLMBadOutput" in logged  # the failure is logged, by type
     assert sentinel not in logged

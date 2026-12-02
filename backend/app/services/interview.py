@@ -45,11 +45,11 @@ class InterviewService:
                 claims=unverified_quotes(resume_text, c.category_scores),
                 resume_text=resume_text,
             )
-        except LLMBadOutput:
-            logger.exception("Interview question generation failed")
-            raise LLMBadOutput(UNUSABLE) from None
-        except DomainError:
-            logger.exception("Interview question generation failed")
+        except DomainError as e:
+            # The type only: an expected error needs no traceback, and the message is ours anyway
+            logger.error("Interview question generation failed: %s", type(e).__name__)
+            if isinstance(e, LLMBadOutput):
+                raise LLMBadOutput(UNUSABLE) from None
             raise
 
         s.add_usage(usage)

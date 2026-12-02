@@ -40,7 +40,8 @@ class AnthropicProvider:
             logger.error(
                 "LLM call failed: %s (provider=%s, model=%s)", type(e).__name__, self.name, self.model
             )
-            raise LLMUnavailable(UNREACHABLE) from e
+            # from None: the SDK error can quote the response body, which may echo the prompt
+            raise LLMUnavailable(UNREACHABLE) from None
 
         # Current Claude models think by default, so the reply can start with a "thinking" block;
         # only the text blocks hold the JSON. No temperature: current models reject non-default

@@ -63,3 +63,19 @@ def test_unusable_reply_502_stores_nothing(client, db, make_session, fake_llm):
     assert r.status_code == 502
     assert r.json()["detail"] == "The AI did not return usable questions. Try again."
     assert client.get(f"/api/screening/{sid}/candidate/{cid}").json()["interview_questions"] is None
+
+
+def test_llm_failure_is_logged_by_type_without_a_traceback(client, db, make_session, fake_llm, caplog):
+    from app.domain.errors import LLMUnavailable
+
+    sid, cid = _seed(db, make_session)
+
+    def down(system, user):
+        raise LLMUnavailable("down")
+
+    fake_llm(down)
+    with caplog.at_level("ERROR"):
+        assert client.post(_url(sid, cid)).status_code == 502
+    [record] = [r for r in caplog.records if r.name == "app.services.interview"]
+    assert record.getMessage() == "Interview question generation failed: LLMUnavailable"
+    assert record.exc_info is None

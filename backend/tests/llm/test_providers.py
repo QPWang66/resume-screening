@@ -109,7 +109,7 @@ def test_anthropic_sdk_error_becomes_llm_unavailable(caplog):
     with pytest.raises(LLMUnavailable) as exc:
         asyncio.run(_anthropic(create).complete_json("s", "SECRET-RESUME-TEXT"))
     assert exc.value.message == UNREACHABLE
-    assert isinstance(exc.value.__cause__, anthropic.APIConnectionError)
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__  # the SDK error stays out
     assert "SECRET-RESUME-TEXT" not in caplog.text
 
 
@@ -145,6 +145,7 @@ def test_openai_sdk_error_becomes_llm_unavailable():
     with pytest.raises(LLMUnavailable) as exc:
         asyncio.run(_openai(create).complete_json("s", "u"))
     assert exc.value.message == UNREACHABLE
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__
 
 
 @pytest.mark.parametrize("make", [_anthropic, _openai])

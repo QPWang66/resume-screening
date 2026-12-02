@@ -41,7 +41,8 @@ class OpenAICompatibleProvider:
             logger.error(
                 "LLM call failed: %s (provider=%s, model=%s)", type(e).__name__, self.name, self.model
             )
-            raise LLMUnavailable(UNREACHABLE) from e
+            # from None: the SDK error can quote the response body, which may echo the prompt
+            raise LLMUnavailable(UNREACHABLE) from None
 
         text = response.choices[0].message.content or ""
         u = response.usage
