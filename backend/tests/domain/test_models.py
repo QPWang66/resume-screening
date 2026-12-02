@@ -96,3 +96,10 @@ def test_score_result_still_requires_verdict_and_score():
 
 def test_criteria_draft_null_structured_becomes_empty():
     assert CriteriaDraft.model_validate({"human_readable": "x", "structured": None}).structured == {}
+
+
+@pytest.mark.parametrize("score", [float("inf"), float("-inf"), float("nan"), True, False, -0.6])
+def test_non_numeric_or_negative_scores_are_validation_errors(score):
+    # A ValidationError (not OverflowError) is what triggers the corrective retry
+    with pytest.raises(ValidationError):
+        _score(final_score=score)

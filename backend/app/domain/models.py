@@ -1,5 +1,6 @@
 """Typed shapes for LLM output, with the leniency the pipeline has always applied."""
 
+import math
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -32,6 +33,14 @@ class ScoreResult(BaseModel):
     concerns: list[str] = Field(default_factory=list)
     highlights: list[str] = Field(default_factory=list)
 
+    @field_validator("final_score", mode="before")
+    @classmethod
+    def _not_bool(cls, v: object) -> object:
+        # Pydantic would read true as 1; a verdict in the score field is not a score
+        if isinstance(v, bool):
+            raise ValueError("must be a number from 0 to 100, not true or false")
+        return v
+
     @model_validator(mode="before")
     @classmethod
     def _lenient(cls, data: object) -> object:
@@ -41,7 +50,7 @@ class ScoreResult(BaseModel):
             return data
         out = dict(data)
         score = out.get("final_score")
-        if isinstance(score, (int, float)) and not isinstance(score, bool):
+        if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(score):
             out["final_score"] = round(score)  # the 0..100 bound still applies after rounding
         if out.get("one_liner") is None:
             out["one_liner"] = ""
