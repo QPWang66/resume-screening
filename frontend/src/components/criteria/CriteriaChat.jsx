@@ -3,24 +3,20 @@ import { Send, CheckCircle, Edit3, MessageSquare, User, Sparkles } from 'lucide-
 import { motion } from 'framer-motion';
 
 export default function CriteriaChat({ criteria, onRefine, onConfirm, isLoading }) {
-    const [messages, setMessages] = useState([]);
+    const toAssistant = (c) => ({ role: 'assistant', content: c.human_readable, changes: c.changes_made });
+    const [messages, setMessages] = useState(() => (criteria?.human_readable ? [toAssistant(criteria)] : []));
+    const [seenCriteria, setSeenCriteria] = useState(criteria);
     const [inputValue, setInputValue] = useState('');
     const messagesEndRef = useRef(null);
 
-    useEffect(() => {
-        if (messages.length === 0 && criteria?.human_readable) {
-            setMessages([{
-                role: 'assistant',
-                content: criteria.human_readable
-            }]);
-        } else if (criteria?.human_readable && messages.length > 0 && messages[messages.length - 1].role === 'user') {
-            setMessages(prev => [...prev, {
-                role: 'assistant',
-                content: criteria.human_readable,
-                changes: criteria.changes_made
-            }]);
+    // New criteria from a refinement: answer the user's last message
+    if (criteria !== seenCriteria) {
+        setSeenCriteria(criteria);
+        if (criteria?.human_readable) {
+            if (messages.length === 0) setMessages([toAssistant(criteria)]);
+            else if (messages[messages.length - 1].role === 'user') setMessages([...messages, toAssistant(criteria)]);
         }
-    }, [criteria]);
+    }
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

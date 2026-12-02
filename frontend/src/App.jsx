@@ -20,10 +20,8 @@ const API_Base = API_BASE;
 function App() {
   const [step, setStep] = useState('upload'); // upload, criteria, processing, results
   const [sessionId, setSessionId] = useState(null);
-  const [sessionData, setSessionData] = useState(null);
   const [criteria, setCriteria] = useState(null);
   const [results, setResults] = useState(null);
-  const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -65,7 +63,6 @@ function App() {
       }
 
       setSessionId(session.id);
-      setSessionData(session);
       setCriteria({
         human_readable: session.criteria_human_readable,
         structured: session.criteria_json
@@ -123,7 +120,6 @@ function App() {
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const s = await res.json();
       setSessionId(s.id);
-      setSessionData(s);
       setCriteria({ human_readable: s.criteria_human_readable, structured: s.criteria_json });
       setSelectedCandidate(null);
       if (['completed', 'criteria_updated', 'queued', 'processing', 'failed'].includes(s.status)) {
@@ -142,7 +138,6 @@ function App() {
   const startNew = () => {
     setStep('upload');
     setSessionId(null);
-    setSessionData(null);
     setCriteria(null);
     setResults(null);
     setSelectedCandidate(null);
@@ -214,7 +209,6 @@ function App() {
         const res = await fetch(`${API_Base}/screening/${sessionId}/results`);
         const data = await res.json();
         setResults(data); // data has session and candidates
-        setSessionData(data.session);
 
         if (['completed', 'failed'].includes(data.session.status)) {
           clearInterval(interval);
@@ -233,7 +227,6 @@ function App() {
     const res = await fetch(`${API_Base}/screening/${sessionId}/candidate/${cid}`);
     const detail = await res.json();
     setSelectedCandidate(detail);
-    setSelectedCandidateId(cid);
   };
 
   const handleExport = () => {
