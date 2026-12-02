@@ -3,6 +3,7 @@
 import logging
 import os
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,8 +40,11 @@ class IntakeService:
         self.sessions = SessionRepository(db)
         self.candidates = CandidateRepository(db)
 
-    def upload(self, session_id: str, files: list[IncomingFile]) -> UploadReport:
-        """Store each acceptable file as a candidate; a bad file is reported, not fatal."""
+    def upload(self, session_id: str, files: Iterable[IncomingFile]) -> UploadReport:
+        """Store each acceptable file as a candidate; a bad file is reported, not fatal.
+
+        `files` is consumed one at a time, only after the session checks pass: pass a generator
+        so at most one file's bytes are held at once and a refused request reads nothing."""
         session = self.sessions.get(session_id)
         ensure_idle(session.status, "add resumes")
         target = self.upload_dir / session_id

@@ -100,3 +100,34 @@ def test_import_copies_text_and_file_and_skips_duplicates(db, make_session, make
     assert imported.filename == "a.docx"
     assert (tmp_path / dst / imported.stored_filename).read_bytes() == doc
     assert db.get(ScreeningSession, dst).total_resumes == 2
+
+
+def _untouchable():
+    raise AssertionError("files were read before the session was checked")
+    yield  # pragma: no cover
+
+
+def test_upload_checks_session_before_reading_any_file(db, make_session, tmp_path):
+    svc = IntakeService(db, tmp_path, max_upload_mb=1)
+    with pytest.raises(NotFound):
+        svc.upload("nope", _untouchable())
+    busy = make_session(db, status=SessionStatus.PROCESSING)
+    with pytest.raises(Conflict):
+        svc.upload(busy, _untouchable())
+
+
+def test_upload_route_reads_nothing_for_unknown_or_busy_session(client, db, make_session, monkeypatch):
+    from app.api import screening as screening_api
+
+    reads = []
+
+    def spy(filename, content):
+        reads.append(filename)
+        return IncomingFile(filename, content)
+
+    monkeypatch.setattr(screening_api, "IncomingFile", spy)
+    files = [("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))]
+    assert client.post("/api/screening/nope/upload", files=files).status_code == 404
+    busy = make_session(db, status=SessionStatus.QUEUED)
+    assert client.post(f"/api/screening/{busy}/upload", files=files).status_code == 409
+    assert reads == []

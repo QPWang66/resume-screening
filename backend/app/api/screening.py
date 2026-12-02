@@ -86,8 +86,9 @@ async def upload_resumes(
     session_id: str, files: list[UploadFile] = File(...), db: Session = Depends(get_session)
 ) -> UploadReport:
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-    # Read one byte past the cap so an oversize file is detected without reading all of it
-    incoming = [IncomingFile(f.filename or "", f.file.read(max_bytes + 1)) for f in files]
+    # Lazy: each file is read (one byte past the cap, so oversize shows) only when the service
+    # reaches it, after the session checks; one file's bytes are held at a time
+    incoming = (IncomingFile(f.filename or "", f.file.read(max_bytes + 1)) for f in files)
     with http_errors():
         return _intake(db).upload(session_id, incoming)
 
