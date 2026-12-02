@@ -22,4 +22,5 @@ YOUR DATA
   To change the API key or AI model later, click the model badge in the top-right corner.
 
 GETTING A NEW VERSION
-  Unzip the new version, then copy your old "data" folder into it to keep your history and key.
+  First close Resume Screener (close the black START.bat window), so everything is saved.
+  Then unzip the new version and copy your old "data" folder into it to keep your history and key.
