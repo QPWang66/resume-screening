@@ -27,8 +27,17 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as c:  # runs startup: create tables + add missing columns
+    with TestClient(app) as c:  # runs startup: migrations, LLM registry, job worker
+        # No background loop in tests: it would claim other tests' jobs at random moments.
+        # A test that wants queued jobs run calls `run_jobs()`.
+        c.portal.call(app.state.worker.stop)
         yield c
+
+
+@pytest.fixture
+def run_jobs(client):
+    """`run_jobs()` runs every queued job to the end on the app's loop, like the worker would."""
+    return lambda: client.portal.call(client.app.state.worker.run_until_idle)
 
 
 @pytest.fixture

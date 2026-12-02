@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlmodel import Session
 
 from app.api.deps import get_llm
@@ -27,7 +27,6 @@ from app.db.engine import get_session
 from app.domain.enums import SessionStatus
 from app.llm.registry import LLMRegistry
 from app.repositories.jobs import JobRepository
-from app.services.batch_processor import process_session_background
 from app.services.criteria import CriteriaService
 from app.services.intake import IncomingFile, IntakeService
 from app.services.interview import InterviewService
@@ -120,14 +119,11 @@ async def refine_session_criteria(
 
 @router.post("/{session_id}/process", response_model=RunRequested)
 async def process_resumes(
-    session_id: str,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_session),
-    llm: LLMRegistry = Depends(get_llm),
+    session_id: str, request: Request, db: Session = Depends(get_session)
 ) -> RunRequested:
     with http_errors():
-        run = ProcessingService(db, JobRepository(db)).request_run(session_id)
-    background_tasks.add_task(process_session_background, session_id, llm)
+        run = ProcessingService(db, JobRepository(db)).request_run(session_id)  # commits the job
+    request.app.state.worker.wake()
     return run
 
 

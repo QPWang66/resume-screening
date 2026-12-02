@@ -56,6 +56,16 @@ def test_engine_enables_foreign_keys_and_wal(engine_for):
         assert conn.execute(text("PRAGMA journal_mode")).scalar_one() == "wal"
 
 
+def test_engine_keeps_parameters_out_of_errors(engine_for):
+    engine = engine_for()
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE t (x TEXT UNIQUE)"))
+        conn.execute(text("INSERT INTO t VALUES (:x)"), {"x": "RESUME-TEXT"})
+        with pytest.raises(IntegrityError) as err:
+            conn.execute(text("INSERT INTO t VALUES (:x)"), {"x": "RESUME-TEXT"})
+    assert "RESUME-TEXT" not in str(err.value)
+
+
 def test_fresh_db_upgrades_to_head(engine_for):
     engine = engine_for()
     upgrade_database(engine)

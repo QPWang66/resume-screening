@@ -12,6 +12,8 @@ from app.core.logging import configure_logging
 from app.db.engine import engine
 from app.db.migrate import upgrade_database
 from app.llm.registry import LLMRegistry
+from app.services.scoring import ScoringRunner
+from app.workers.job_worker import JobWorker
 
 
 @asynccontextmanager
@@ -21,8 +23,13 @@ async def lifespan(app: FastAPI):
     upgrade_database(engine)
     # LLM settings saved from the app sit next to the database (data/ is never committed)
     app.state.llm = LLMRegistry(settings, Path(settings.UPLOAD_DIR).parent / "llm_settings.json")
+    # Scoring runs here, on the server's loop; queued and interrupted runs resume on start
+    runner = ScoringRunner(engine, app.state.llm, settings.SCORING_CONCURRENCY)
+    app.state.worker = JobWorker(engine, runner, settings.JOB_MAX_ATTEMPTS)
+    await app.state.worker.start()
     yield
-    # Shutdown
+    # Shutdown: running jobs stay `running` in the database and are re-queued on the next start
+    await app.state.worker.stop()
 
 
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION, lifespan=lifespan)

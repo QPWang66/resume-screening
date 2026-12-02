@@ -11,10 +11,12 @@ from app.core.config import settings
 
 
 def make_engine(url: str) -> Engine:
-    """SQLite gets enforced foreign keys and WAL (readers don't block the scoring writer)."""
+    """SQLite gets enforced foreign keys and WAL (readers don't block the scoring writer).
+    Statement parameters are kept out of error messages: they can hold resume text, and a
+    crashed job's exception is logged."""
     if not url.startswith("sqlite"):
-        return create_engine(url)
-    engine = create_engine(url, connect_args={"check_same_thread": False})
+        return create_engine(url, hide_parameters=True)
+    engine = create_engine(url, connect_args={"check_same_thread": False}, hide_parameters=True)
 
     @event.listens_for(engine, "connect")
     def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:

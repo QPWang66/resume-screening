@@ -87,11 +87,13 @@ class JobRepository:
             .order_by(col(Job.created_at))
         ).first()
 
+    def running(self) -> list[Job]:
+        return list(self.db.exec(select(Job).where(col(Job.status) == JobStatus.RUNNING)).all())
+
     def requeue_interrupted(self, max_attempts: int) -> list[Job]:
         """Jobs left running by a dead process: retry them, or fail those out of attempts."""
-        running = self.db.exec(select(Job).where(col(Job.status) == JobStatus.RUNNING)).all()
         requeued: list[Job] = []
-        for job in running:
+        for job in self.running():
             if job.attempts < max_attempts:
                 job.status = JobStatus.QUEUED
                 job.resumed = True

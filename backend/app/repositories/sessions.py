@@ -4,6 +4,7 @@ from sqlmodel import Session, col, select
 from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
 from app.domain.enums import Decision
 from app.domain.errors import NotFound
+from app.domain.state import BUSY
 
 
 class SessionRepository:
@@ -29,6 +30,12 @@ class SessionRepository:
             ).all()
         )
         return [(s, counts.get(s.id, 0)) for s in sessions]
+
+    def busy(self) -> list[ScreeningSession]:
+        """Sessions queued or being scored."""
+        return list(
+            self.db.exec(select(ScreeningSession).where(col(ScreeningSession.status).in_(BUSY))).all()
+        )
 
     def add(self, s: ScreeningSession) -> None:
         self.db.add(s)

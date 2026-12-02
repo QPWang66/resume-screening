@@ -118,10 +118,6 @@ def test_failed_scoring_is_visible_in_results(client, llm_registry, db, make_ses
 
 
 def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session, monkeypatch):
-    from app.api import screening as screening_api
-
-    monkeypatch.setattr(screening_api, "process_session_background", lambda *args: None)
-
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
@@ -162,32 +158,43 @@ def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session
         assert s.get(Candidate, ocr_id).extraction_warning == "OCR used"
 
 
-def test_process_route_queues_then_runs_and_closes_the_job(
-    client, llm_registry, db, make_session, monkeypatch
-):
+def test_process_route_queues_the_job_and_wakes_the_worker(client, run_jobs, db, make_session, monkeypatch):
     from sqlmodel import select
 
     from app.db.tables import Job
+    from app.services import scoring
 
+    sid = make_session(db)
+    text = f"resume for {sid}"  # unique: run_jobs() also runs jobs other tests left queued
+    db.add(Candidate(session_id=sid, filename="a.docx", original_text=text))
+    db.commit()
     seen = []
 
-    async def fake(provider, text, criteria):
-        with Session(engine) as s:
-            seen.append(s.get(ScreeningSession, sid).status)
+    async def fake(provider, resume_text, criteria):
+        if resume_text == text:
+            with Session(engine) as s:
+                seen.append(s.get(ScreeningSession, sid).status)
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
-    sid = _seed(db, make_session, 1)
-    db.get(ScreeningSession, sid).status = "draft"
-    db.commit()
+    monkeypatch.setattr(scoring, "score_resume", fake)
+    woken = []
+    monkeypatch.setattr(client.app.state.worker, "wake", lambda: woken.append(True))
 
-    r = client.post(f"/api/screening/{sid}/process")  # TestClient runs the background task too
+    def jobs():
+        with Session(engine) as s:
+            return [j.status for j in s.exec(select(Job).where(Job.session_id == sid)).all()]
+
+    r = client.post(f"/api/screening/{sid}/process")
     assert r.json() == {"status": "processing_started", "is_reprocess": False}
+    assert woken == [True]  # the request returns at once; the worker does the scoring
+    assert jobs() == ["queued"]
+    assert _load(sid)[0].status == "queued"
+
+    run_jobs()
+
     assert seen == ["processing"]
-    sess, _ = _load(sid)
-    assert sess.status == "completed"
-    with Session(engine) as s:
-        assert [j.status for j in s.exec(select(Job).where(Job.session_id == sid)).all()] == ["done"]
+    assert _load(sid)[0].status == "completed"
+    assert jobs() == ["done"]
 
 
 def test_process_route_refuses_busy_or_empty_sessions(client, db, make_session):
