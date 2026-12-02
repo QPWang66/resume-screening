@@ -3,7 +3,7 @@ import asyncio
 from sqlmodel import Session
 
 from app.config import settings
-from app.database import engine
+from app.db.engine import engine
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
 from app.models.candidate import Candidate

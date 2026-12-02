@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from sqlmodel import Session, select
 
 from app.config import settings
-from app.database import get_session
+from app.db.engine import get_session
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services.report import render_shortlist_html

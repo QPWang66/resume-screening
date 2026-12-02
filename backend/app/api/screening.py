@@ -9,7 +9,7 @@ from sqlmodel import Session, func, select
 
 from app.api.deps import get_llm
 from app.config import settings
-from app.database import get_session
+from app.db.engine import get_session
 from app.domain.dedupe import text_fingerprint
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii

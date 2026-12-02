@@ -1,0 +1,107 @@
+"""Alembic upgrades: fresh databases, databases left by the pre-migration app, and reruns."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import inspect, text
+from sqlmodel import SQLModel
+
+import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
+from app.db.engine import make_engine
+from app.db.migrate import upgrade_database
+
+LEGACY_SQL = Path(__file__).with_name("legacy_schema.sql")
+HEAD = "0001"
+
+
+@pytest.fixture
+def engine_for(tmp_path):
+    """`engine_for(name)` → engine on a file DB in tmp_path; disposed after the test (Windows file locks)."""
+    engines = []
+
+    def _make(name: str = "test.db"):
+        engine = make_engine(f"sqlite:///{tmp_path / name}")
+        engines.append(engine)
+        return engine
+
+    yield _make
+    for engine in engines:
+        engine.dispose()
+
+
+def _legacy_db(path: Path) -> None:
+    con = sqlite3.connect(path)
+    con.executescript(LEGACY_SQL.read_text(encoding="utf-8"))
+    con.close()
+
+
+def _columns(engine, table: str) -> set[str]:
+    return {c["name"] for c in inspect(engine).get_columns(table)}
+
+
+def _version(engine) -> str:
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+
+
+def test_engine_enables_foreign_keys_and_wal(engine_for):
+    with engine_for().connect() as conn:
+        assert conn.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+        assert conn.execute(text("PRAGMA journal_mode")).scalar_one() == "wal"
+
+
+def test_fresh_db_upgrades_to_head(engine_for):
+    engine = engine_for()
+    upgrade_database(engine)
+
+    tables = set(inspect(engine).get_table_names())
+    assert {"screening_sessions", "candidates", "criteria_conversations", "alembic_version"} <= tables
+    assert _version(engine) == HEAD
+
+
+def test_legacy_db_upgrades(tmp_path, engine_for):
+    _legacy_db(tmp_path / "legacy.db")
+    engine = engine_for("legacy.db")
+
+    upgrade_database(engine)
+
+    assert {"duplicate_of", "scored_criteria_version"} <= _columns(engine, "candidates")
+    assert _version(engine) == HEAD
+    with engine.connect() as conn:
+        sessions = dict(conn.execute(text("SELECT id, status FROM screening_sessions")).all())
+        assert sessions == {"legacy-done": "completed", "legacy-stuck": "processing"}
+        rows = conn.execute(
+            text("SELECT id, decision, category_scores_json, duplicate_of FROM candidates ORDER BY id")
+        ).all()
+        assert [(r.id, r.decision, r.duplicate_of) for r in rows] == [
+            ("cand-jane", "shortlist", None),
+            ("cand-joe", None, None),
+        ]
+        assert rows[0].category_scores_json == '{"skills": {"score": 90, "evidence": "Ten years of SQL"}}'
+        assert conn.execute(text("SELECT count(*) FROM criteria_conversations")).scalar_one() == 1
+
+
+def test_upgrade_is_rerunnable(tmp_path, engine_for):
+    _legacy_db(tmp_path / "legacy.db")
+    engine = engine_for("legacy.db")
+
+    upgrade_database(engine)
+    upgrade_database(engine)
+
+    assert _version(engine) == HEAD
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM candidates")).scalar_one() == 2
+
+
+def test_migrations_match_models(engine_for):
+    """A model change without a migration fails here. Column types are not compared: the
+    migrations freeze the SQL types already on disk (JSON columns are VARCHAR there)."""
+    engine = engine_for()
+    upgrade_database(engine)
+
+    with engine.connect() as conn:
+        ctx = MigrationContext.configure(conn, opts={"compare_type": False})
+        assert compare_metadata(ctx, SQLModel.metadata) == []

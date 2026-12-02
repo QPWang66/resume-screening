@@ -9,7 +9,8 @@ from app.api.deps import get_llm
 from app.api.middleware import RequestIdMiddleware
 from app.config import settings
 from app.core.logging import configure_logging
-from app.database import create_db_and_tables
+from app.db.engine import engine
+from app.db.migrate import upgrade_database
 from app.llm.registry import LLMRegistry
 
 
@@ -17,7 +18,7 @@ from app.llm.registry import LLMRegistry
 async def lifespan(app: FastAPI):
     # Startup
     configure_logging(settings.LOG_LEVEL)
-    create_db_and_tables()
+    upgrade_database(engine)
     # LLM settings saved from the app sit next to the database (data/ is never committed)
     app.state.llm = LLMRegistry(settings, Path(settings.UPLOAD_DIR).parent / "llm_settings.json")
     yield

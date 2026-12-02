@@ -17,7 +17,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
-from app.database import engine  # noqa: E402
+from app.db.engine import engine  # noqa: E402
 from app.domain.usage import TokenUsage  # noqa: E402
 from app.llm.provider import HealthStatus  # noqa: E402
 from app.llm.registry import LLMRegistry  # noqa: E402

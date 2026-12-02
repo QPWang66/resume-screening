@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlmodel import Session
 
 from app.config import settings
-from app.database import engine
+from app.db.engine import engine
 from app.domain.errors import LLMUnavailable
 from app.domain.redact import redact_pii
 from app.domain.usage import TokenUsage
