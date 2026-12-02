@@ -32,13 +32,16 @@ everything  ->  domain     (domain imports nothing from the app)
   by primary key). Repositories never commit.
 - `llm`: the provider Protocol and its adapters, prompts, `structured_call` (see [0004](0004-llm-provider-protocol.md)).
 - `services`: use cases (criteria, intake, processing, scoring, review, interview). They own the
-  unit of work and commit.
+  unit of work and commit, and the request and response models they take and return
+  (`app/services/schemas.py`); the API sends those as they are.
 - `workers`: the job worker that runs scoring (see [0003](0003-durable-in-process-job-queue.md)).
-- `api`: routers, request/response schemas, the domain-error-to-HTTP mapping, middleware. Routes
-  contain no SQL and never build HTTP errors; domain errors are mapped in one module.
+- `api`: routers, the few shapes only HTTP needs, the domain-error-to-HTTP mapping, middleware.
+  Routes contain no SQL and never build HTTP errors; domain errors are mapped in one module.
 
 `create_app(settings)` builds the object graph once and puts it on `app.state`; routes receive
-services through small `Depends` functions in `app/api/deps.py`.
+services through small `Depends` functions in `app/api/deps.py`. That module is the per-request
+composition root: it opens the request's database session and hands routes the services, the LLM
+registry and the worker. It builds no repositories; each service builds its own.
 
 Only the LLM boundary gets an interface (a `Protocol`), because it has two real implementations.
 Repositories are concrete classes: there is one database, and an interface with a single
@@ -50,13 +53,9 @@ implementation would be ceremony.
   evidence check and `TokenUsage` have plain unit tests. Services are tested against a real SQLite file with a fake
   LLM provider swapped in through the registry, not by monkeypatching imports.
 - `mypy --strict` runs on the whole `app` package; ruff enforces the rest.
-- One known exception to the rule: services build and return the response models defined in
-  `app/api/schemas.py` (for example `UploadReport`, `ResultsView`). Those are plain Pydantic
-  classes with no FastAPI import. A second, identical set of service-level DTOs mapped 1:1 onto
-  them would add code without adding a boundary. If the API and the use cases ever diverge, the
-  shared models move to `services`.
-- The rule is held by review and by the package layout, not by a lint tool such as import-linter.
-  At this size that is enough; it would be the next step if the codebase grew.
+- The rule is held by a test: `tests/test_architecture.py` walks every module under `app/` with
+  `ast` and fails on an import that points up a layer. A tool such as import-linter would do the
+  same with more configuration.
 - More files than before. Each is small and named for what it does.
 
 ## Alternatives considered

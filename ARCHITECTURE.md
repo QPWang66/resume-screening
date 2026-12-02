@@ -52,9 +52,9 @@ app must not be reachable from a network until some is added.
 
 ```mermaid
 flowchart TD
-    api["api: routers, request and response schemas, error mapping, middleware"]
+    api["api: routers, HTTP-only schemas, error mapping, middleware"]
     workers["workers: JobWorker"]
-    services["services: use cases (criteria, intake, processing, scoring, review, interview)"]
+    services["services: use cases and the models they take and return"]
     repositories["repositories: every query"]
     llm["llm: LLMProvider Protocol, two adapters, structured_call, prompts"]
     db["db: engine, SQLModel tables, Alembic migrations"]
@@ -75,22 +75,21 @@ flowchart TD
 **The dependency rule:** imports point down the diagram, never up, and `domain` imports nothing
 from the app. Every layer may use `domain` (dotted lines; the arrows from `api` and `workers` are
 left out to keep the picture readable). `core` (settings, logging) sits beside all of this and
-depends on nothing.
+depends on nothing. `tests/test_architecture.py` fails the build on an import that points up.
 
 | Package | Owns | Does not |
 |---|---|---|
 | `app/api` | HTTP: routing, validation, `response_model`s, mapping domain errors to status codes, the request-ID middleware | contain SQL, call vendor SDKs, or build HTTP errors |
-| `app/services` | Use cases and the unit of work (they commit) | know about HTTP |
+| `app/services` | Use cases, the unit of work (they commit), and the request and response models they take and return | know about HTTP |
 | `app/workers` | Claiming and running queued jobs, restart recovery | decide how a resume is scored |
 | `app/repositories` | Queries for sessions, candidates and jobs | commit |
 | `app/llm` | Provider adapters, prompts, turning model text into validated models | touch the database |
 | `app/db` | Engine setup (WAL, foreign keys, hidden SQL parameters), tables, migrations | hold business rules |
 | `app/domain` | Rules and types: state machine, enums, models, redaction, evidence check | do I/O |
 
-Two honest notes on the rule. `app/api/deps.py` is the composition root: it is the one API
-module that builds sessions and repositories, so it can hand services to routes. And services
-return the response models defined in `app/api/schemas.py`, which are plain Pydantic classes; a
-second, identical set of DTOs would add nothing ([ADR 0001](docs/adr/0001-layered-architecture.md)).
+`app/api/deps.py` is the per-request composition root: it opens the request's database session
+and hands routes the services, the LLM registry and the worker. Each service builds its own
+repositories ([ADR 0001](docs/adr/0001-layered-architecture.md)).
 
 `create_app(settings)` in `app/main.py` builds the object graph once. Its lifespan creates the
 engine, runs migrations, creates the `LLMRegistry`, and starts the `JobWorker`.

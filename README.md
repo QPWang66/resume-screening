@@ -172,8 +172,8 @@ Tests use a real SQLite file and a fake LLM provider; every test starts with a p
 backend/
   app/
     main.py        create_app(): wires settings, database, LLM registry and job worker
-    api/           routes, request/response schemas, error mapping, request-ID middleware
-    services/      use cases: criteria, intake, processing, scoring, review, interview, export
+    api/           routes, HTTP-only schemas, error mapping, request-ID middleware
+    services/      use cases (criteria, intake, processing, scoring, review, interview, export) and their DTOs
     workers/       JobWorker: claims queued scoring jobs, recovers interrupted ones
     repositories/  every database query (sessions, candidates, jobs)
     llm/           provider Protocol, Anthropic + OpenAI-compatible adapters, structured_call, prompts
