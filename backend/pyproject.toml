@@ -28,7 +28,7 @@ plugins = ["pydantic.mypy"]
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["app.domain.*", "app.llm.*", "app.services.*", "app.workers.*"]
+module = ["app.domain.*", "app.llm.*", "app.repositories.*", "app.services.*", "app.workers.*"]
 strict = true
 
 [tool.pytest.ini_options]
