@@ -109,8 +109,8 @@ sequenceDiagram
     UI->>API: POST /process
     API->>DB: session to queued, insert job row (one transaction)
     Note over API,DB: A partial unique index refuses a second active job (409)
-    API-->>UI: 202 Accepted
     API->>W: wake()
+    API-->>UI: 202 Accepted
     W->>DB: claim oldest queued job (guarded UPDATE ... RETURNING)
     W->>R: run(job)
     R->>DB: session to processing

@@ -21,17 +21,28 @@ started by double-clicking `START.bat`.
 
 ![Results dashboard of the demo screening: six fictional candidates ranked by dealbreakers and score](docs/images/results.png)
 
-## ⏱️ Try it in 60 seconds (no API key)
+## ⏱️ Try it without an API key
 
 A seed script adds one finished screening, "Senior Data Engineer", with six fictional candidates
-and hand-written scores. No model is called. With Python 3.11+ and Node 22:
+and hand-written scores. No model is called. With Python 3.11+ and Node 22, from the repo root:
 
 ```bash
+cd frontend && npm ci && npm run build && cd ..   # the backend serves the built UI
 cd backend
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m scripts.seed_demo                        # adds the demo to data/resume_screener.db
-(cd ../frontend && npm ci && npm run build)        # the backend serves the built UI
+python -m scripts.seed_demo                       # adds the demo to data/resume_screener.db
+uvicorn app.main:app --port 8000
+```
+
+The same on Windows, in PowerShell:
+
+```powershell
+cd frontend; npm ci; npm run build; cd ..
+cd backend
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m scripts.seed_demo
 uvicorn app.main:app --port 8000
 ```
 
@@ -65,8 +76,8 @@ again does nothing.
 
 ## 🛠️ Engineering highlights
 
-The backend is small, but it is built the way a production service would be. The reasoning is
-in [ARCHITECTURE.md](ARCHITECTURE.md) and the [decision records](docs/adr/README.md).
+The reasoning behind each point is in [ARCHITECTURE.md](ARCHITECTURE.md) and the
+[decision records](docs/adr/README.md).
 
 - **Layers with one dependency rule.** `api → services → repositories / llm → domain`; routes
   hold no SQL, errors map to HTTP in one place, and the domain is pure and unit-tested.
@@ -81,7 +92,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md) and the [decision records](docs/adr/README
 - **Migrations that respect existing data.** Alembic with an idempotent baseline upgrades
   databases from before migrations existed, in place, on startup.
   [ADR 0002](docs/adr/0002-sqlite-and-alembic.md)
-- **Privacy by default.** Resume text, raw model output and SQL parameters never reach the logs;
+- **Privacy by default.** Resume text, raw model output and SQL parameters are kept out of the logs;
   request IDs are validated; a stored API key is never sent to a caller-supplied URL.
   [ADR 0006](docs/adr/0006-privacy-blind-mode-and-logging.md)
 
@@ -117,8 +128,8 @@ pip install -r requirements-dev.txt                # runtime + test and lint too
 cp ../.env.example .env                            # then edit
 uvicorn app.main:app --reload --port 8000
 
-# Frontend (http://localhost:5173)
-cd frontend
+# Frontend (http://localhost:5173), from backend/
+cd ../frontend
 npm install
 npm run dev
 ```
@@ -161,8 +172,8 @@ ruff check . && ruff format --check .   # lint and formatting
 mypy app                                # strict type checking
 ```
 
-Frontend: `cd frontend && npm run lint && npm run build`. CI runs all of the above on every push
-and pull request. `pre-commit install` runs ruff on each commit.
+Frontend: `cd frontend && npm run lint && npm run build`. CI runs all of the above on pushes to
+`main` and on pull requests. `pre-commit install` runs ruff on each commit.
 
 Tests use a real SQLite file and a fake LLM provider; every test starts with a provider that refuses to call out.
 
