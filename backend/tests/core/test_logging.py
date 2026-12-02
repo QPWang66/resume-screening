@@ -44,3 +44,14 @@ def test_configure_logging_is_idempotent():
     assert len(logging.getLogger().handlers) == before
     assert logging.getLogger().level == logging.DEBUG
     configure_logging("INFO")
+
+
+def test_valid_inbound_id_with_punctuation_is_kept(client):
+    resp = client.get("/health", headers={"X-Request-ID": "a.b-c_D9"})
+    assert resp.headers["X-Request-ID"] == "a.b-c_D9"
+
+
+def test_malformed_inbound_ids_are_replaced(client):
+    for bad in ("x" * 65, "\x1b[31m", "a b", "bad\nid"):
+        resp = client.get("/health", headers={"X-Request-ID": bad})
+        assert re.fullmatch(r"[0-9a-f]{12}", resp.headers["X-Request-ID"]), repr(bad)

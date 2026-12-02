@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import uuid
 
@@ -8,6 +9,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.logging import request_id_var
 
 logger = logging.getLogger("app.request")
+
+# Inbound IDs are untrusted: restrict charset/length so they cannot spoof or bloat logs.
+_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 class RequestIdMiddleware:
@@ -21,7 +25,8 @@ class RequestIdMiddleware:
             await self.app(scope, receive, send)
             return
 
-        request_id = Headers(scope=scope).get("x-request-id") or uuid.uuid4().hex[:12]
+        inbound = Headers(scope=scope).get("x-request-id", "")
+        request_id = inbound if _VALID_REQUEST_ID.fullmatch(inbound) else uuid.uuid4().hex[:12]
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         status = 500
