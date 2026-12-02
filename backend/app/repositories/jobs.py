@@ -38,8 +38,8 @@ class JobRepository:
     def claim_next(self) -> Job | None:
         """Atomically move the oldest queued job to running; None if nothing was claimed.
 
-        One guarded UPDATE: if another worker takes the row first the status guard matches
-        nothing, rowcount is 0, and we report no job."""
+        One guarded UPDATE ... RETURNING: if another worker takes the row first the status guard
+        matches nothing, no id comes back, and we report no job."""
         oldest = (
             sa_select(col(Job.id))
             .where(col(Job.status) == JobStatus.QUEUED)
