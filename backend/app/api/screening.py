@@ -9,7 +9,7 @@ from sqlmodel import Session, func, select
 from app.api.deps import get_llm
 from app.config import settings
 from app.db.engine import get_session
-from app.db.tables import Candidate, CriteriaConversation, ScreeningSession
+from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
 from app.domain.dedupe import text_fingerprint
 from app.domain.enums import Decision, SessionStatus
 from app.domain.evidence import unverified_quotes
@@ -80,7 +80,9 @@ async def delete_screening_session(session_id: str, db: Session = Depends(get_se
     session = db.get(ScreeningSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    for model in (Candidate, CriteriaConversation):
+    # Foreign keys are enforced, so every table referencing the session is cleared too
+    # (the flush orders child deletes before the parent's)
+    for model in (Candidate, CriteriaConversation, Job):
         for row in db.exec(select(model).where(model.session_id == session_id)).all():
             db.delete(row)
     db.delete(session)

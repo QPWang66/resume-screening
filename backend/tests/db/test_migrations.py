@@ -7,16 +7,17 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel
 
 from app.db.engine import make_engine
 from app.db.migrate import upgrade_database
-from app.db.tables import Candidate, ScreeningSession
-from app.domain.enums import Decision, SessionStatus
+from app.db.tables import Candidate, Job, ScreeningSession
+from app.domain.enums import Decision, JobStatus, SessionStatus
 from app.domain.usage import TokenUsage
 
 LEGACY_SQL = Path(__file__).with_name("legacy_schema.sql")
-HEAD = "0001"
+HEAD = "0002"
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def test_fresh_db_upgrades_to_head(engine_for):
     upgrade_database(engine)
 
     tables = set(inspect(engine).get_table_names())
-    assert {"screening_sessions", "candidates", "criteria_conversations", "alembic_version"} <= tables
+    assert {"screening_sessions", "candidates", "criteria_conversations", "jobs", "alembic_version"} <= tables
     assert _version(engine) == HEAD
 
 
@@ -71,6 +72,7 @@ def test_legacy_db_upgrades(tmp_path, engine_for):
     upgrade_database(engine)
 
     assert {"duplicate_of", "scored_criteria_version"} <= _columns(engine, "candidates")
+    assert "jobs" in inspect(engine).get_table_names()
     assert _version(engine) == HEAD
     with engine.connect() as conn:
         sessions = dict(conn.execute(text("SELECT id, status FROM screening_sessions")).all())
@@ -153,3 +155,18 @@ def test_session_usage_accumulates():
     s.add_usage(TokenUsage(1, 1))
     assert s.usage == TokenUsage(11, 6, 2, 1)
     assert (s.total_input_tokens, s.total_cache_read_tokens) == (11, 1)
+
+
+def test_job_defaults_and_session_foreign_key(db, make_session):
+    sid = make_session(db)
+    job = Job(session_id=sid)
+    db.add(job)
+    db.commit()
+
+    assert (job.status, job.resumed, job.attempts, job.error) == (JobStatus.QUEUED, False, 0, None)
+    assert db.execute(text("SELECT status FROM jobs WHERE id = :id"), {"id": job.id}).scalar_one() == "queued"
+
+    db.add(Job(session_id="no-such-session"))
+    with pytest.raises(IntegrityError):  # PRAGMA foreign_keys=ON
+        db.commit()
+    db.rollback()

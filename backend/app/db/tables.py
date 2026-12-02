@@ -7,10 +7,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, Index
 from sqlmodel import AutoString, Field, Relationship, SQLModel
 
-from app.domain.enums import Decision, SessionStatus
+from app.domain.enums import Decision, JobStatus, SessionStatus
 from app.domain.usage import TokenUsage
 
 
@@ -126,3 +126,21 @@ class Candidate(SQLModel, table=True):
     duplicate_of: str | None = None  # id of an earlier candidate in the session with the same text
 
     session: ScreeningSession = Relationship(back_populates="candidates")
+
+
+class Job(SQLModel, table=True):
+    """One requested scoring run for a session. Rows outlive the process, so a run interrupted by
+    a restart is picked up again."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status_created_at", "status", "created_at"),)
+
+    id: str = Field(default_factory=_new_id, primary_key=True)
+    session_id: str = Field(foreign_key="screening_sessions.id")
+    status: JobStatus = Field(default=JobStatus.QUEUED, sa_type=AutoString)
+    resumed: bool = False  # re-queued after an interruption: keep scores already made
+    attempts: int = 0
+    error: str | None = None
+    created_at: datetime = Field(default_factory=_now)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None

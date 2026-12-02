@@ -11,7 +11,8 @@ from sqlmodel import select
 
 from app.db.engine import make_engine
 from app.db.migrate import upgrade_database
-from app.db.tables import Candidate
+from app.db.tables import Candidate, CriteriaConversation, Job
+from app.domain.enums import JobStatus
 
 
 def test_legacy_schema_gets_new_columns(client, monkeypatch):
@@ -104,6 +105,25 @@ def test_flow(client, db, make_session, make_docx):
     assert client.delete(f"/api/screening/{sid}").status_code == 200
     assert all(s["id"] != sid for s in client.get("/api/screening/sessions").json())
     assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
+
+
+def test_delete_removes_every_child_row(client, db, make_session):
+    # Foreign keys are enforced, so the session's rows in every child table must go first
+    sid = make_session(db)
+    db.add_all(
+        [
+            Candidate(session_id=sid, filename="a.pdf"),
+            CriteriaConversation(session_id=sid, role="user", message="hi"),
+            Job(session_id=sid, status=JobStatus.DONE),
+        ]
+    )
+    db.commit()
+
+    assert client.delete(f"/api/screening/{sid}").status_code == 200
+
+    db.expire_all()
+    for model in (Candidate, CriteriaConversation, Job):
+        assert db.exec(select(model).where(model.session_id == sid)).all() == []
 
 
 def test_fake_llm_fixture(client, fake_llm):
