@@ -23,8 +23,12 @@ resume text or filenames, only scores, verdicts, one-liners and concerns.
 - Resume text and raw model output are never logged. An unusable reply is logged as error type,
   provider, model, length and attempt; the retry hint sent back to the model names field paths,
   not values ([0004](0004-llm-provider-protocol.md)).
-- `LLMBadOutput` is raised `from None`, so a logged traceback cannot carry the rejected reply.
-  Provider and scoring failures are logged by exception type and candidate ID.
+- Errors leave the LLM layer `from None` (`LLMBadOutput`, and `LLMUnavailable` from both
+  adapters), so a logged traceback cannot carry the rejected reply, or an SDK error whose body
+  echoes the request. Expected failures (provider unreachable, unusable reply) are logged by
+  exception type without a traceback; scoring failures by type and candidate ID.
+- PDF, OCR and Word parser failures are logged by exception type. The warning the reviewer sees
+  is a fixed message, never the parser's own text, which can quote the file.
 - The SQLAlchemy engine is created with `hide_parameters=True`: a failed statement, and the job
   crash that logs it, shows the SQL but not the bound values, which can be resume text.
 - HTTP error bodies are the domain message only (`{"detail": ...}`), never a traceback.
@@ -55,9 +59,9 @@ not to expose the app without adding it.
   lines can survive; the UI and README say so. It reduces bias, it does not anonymise.
 - Resume text is stored unencrypted in SQLite, and the API key in a plain JSON file, like a
   `.env` file. Both are protected by being on the user's machine, not by cryptography.
-- Open follow-up: error messages from the PDF and Word parsers are logged as the libraries
-  produce them. They describe the file's structure, not its text, but mapping them to fixed
-  messages would close the last gap.
+- Unexpected errors (a crashed scoring job, a failed job claim) are still logged with a
+  traceback, because that is what makes them fixable. The rules above cover the errors the app
+  raises; a traceback from a bug in a library is only as clean as that library's message.
 
 ## Alternatives considered
 

@@ -278,7 +278,9 @@ one place (`app/api/errors.py`); routes raise domain errors and never build HTTP
 
 Every log line carries a request ID (reused from a valid inbound `X-Request-ID`, otherwise
 minted) and is written to stdout at `LOG_LEVEL`. Resume text, raw model output and SQL
-parameters never reach the logs. Blind mode redacts names, contact details and links before the
+parameters are kept out of the logs: LLM and parser failures are logged by exception type, LLM
+errors drop the SDK error they wrap, and SQL errors hide their parameters. Only unexpected crashes
+log a traceback. Blind mode redacts names, contact details and links before the
 model reads a resume. See [ADR 0006](docs/adr/0006-privacy-blind-mode-and-logging.md).
 
 Routes that only touch the database are plain `def` and run in FastAPI's threadpool; routes that
