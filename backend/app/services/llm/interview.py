@@ -1,5 +1,6 @@
 import json
 
+from app.domain.models import InterviewQuestions
 from app.prompts.interview_questions import (
     INTERVIEW_QUESTIONS_SYSTEM,
     INTERVIEW_QUESTIONS_USER_TEMPLATE,
@@ -19,12 +20,5 @@ async def generate_interview_questions(
         resume_text=resume_text or "",
     )
     raw, usage = await llm_client.generate_json(system=INTERVIEW_QUESTIONS_SYSTEM, user=user, use_cache=False)
-    items = raw.get("questions") if isinstance(raw, dict) else None
-    out = []
-    for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict) and isinstance(item.get("question"), str) and item["question"].strip():
-            why = item.get("why")
-            out.append(
-                {"question": item["question"].strip(), "why": why.strip() if isinstance(why, str) else ""}
-            )
-    return out[:5], usage
+    questions = InterviewQuestions.model_validate(raw).questions
+    return [q.model_dump() for q in questions], usage

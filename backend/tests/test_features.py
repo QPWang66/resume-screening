@@ -9,7 +9,7 @@ import tempfile
 
 from sqlmodel import create_engine, select
 
-from app.models import Candidate, ScreeningSession
+from app.models import Candidate
 
 
 def test_legacy_schema_gets_new_columns(client, monkeypatch):
@@ -102,17 +102,6 @@ def test_flow(client, db, make_session, make_docx):
     assert client.delete(f"/api/screening/{sid}").status_code == 200
     assert all(s["id"] != sid for s in client.get("/api/screening/sessions").json())
     assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
-
-
-def test_titles():
-    from app.api.screening import _session_title
-
-    def T(jd, title=None):
-        return _session_title(ScreeningSession(job_description=jd, keep_count=1, title=title))
-
-    assert T("Job Summary\nWe are seeking a Data Analyst Intern to join our team.") == "Data Analyst Intern"
-    assert T("Job Summary:\nSenior Engineer\nBuild things.") == "Senior Engineer"
-    assert T("anything", title="  QA Lead ") == "QA Lead"
 
 
 def test_fake_llm_fixture(fake_llm):

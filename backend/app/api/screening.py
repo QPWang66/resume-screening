@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import re
 import shutil
 from datetime import UTC, datetime
 
@@ -13,6 +12,7 @@ from app.database import get_session
 from app.domain.dedupe import text_fingerprint
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
+from app.domain.titles import session_title
 from app.models.candidate import Candidate
 from app.models.session import CriteriaConversation, ScreeningSession
 from app.schemas.common import (
@@ -31,31 +31,9 @@ from app.services.pdf_extractor import extract_text_from_docx, extract_text_from
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
 
-_ROLE_PATTERN = re.compile(
-    r"\b(?:seeking|hiring|looking for)\s+an?\s+(.{3,60}?)\s+(?:to|who|for|with|that)\b", re.I
-)
-_GENERIC_HEADINGS = {
-    "job summary",
-    "job description",
-    "about the role",
-    "about us",
-    "overview",
-    "summary",
-    "role",
-}
-
 
 def _session_title(s: ScreeningSession) -> str:
-    """Title the user typed, else the role named in the JD, else its first meaningful line."""
-    if s.title and s.title.strip():
-        return s.title.strip()
-    # ponytail: regex heuristic; misses unusual phrasing, which is why the form has a title field
-    match = _ROLE_PATTERN.search(s.job_description)
-    if match:
-        return match.group(1).strip()
-    lines = [ln.strip() for ln in s.job_description.splitlines() if ln.strip()]
-    first = next((ln for ln in lines if ln.lower().rstrip(":") not in _GENERIC_HEADINGS), "Untitled role")
-    return first[:80]
+    return session_title(s.title, s.job_description)
 
 
 @router.get("/sessions", response_model=list)

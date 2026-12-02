@@ -46,7 +46,7 @@ def test_import_past_unknown_session(client):
 
 
 def test_import_past_drops_scoring_failure_warning(client, db, make_session):
-    from app.services.batch_processor import SCORING_FAILED_WARNING
+    from app.domain.warnings import SCORING_FAILED_WARNING
 
     for old in db.exec(select(Candidate)).all():
         db.delete(old)

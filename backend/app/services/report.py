@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from html import escape
 
-from app.api.screening import _session_title
+from app.domain.titles import session_title
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 
@@ -77,7 +77,7 @@ def _audit_line(candidates: list[Candidate]) -> str:
 
 
 def render_shortlist_html(session: ScreeningSession, candidates: list[Candidate]) -> str:
-    title = escape(_session_title(session))
+    title = escape(session_title(session.title, session.job_description))
     ranked = sorted(candidates, key=lambda c: (c.final_score is None, -(c.final_score or 0)))
     shortlisted = [c for c in ranked if c.decision == "shortlist"]
     banner = ""

@@ -8,6 +8,7 @@ from sqlmodel import Session
 from app.config import settings
 from app.database import engine
 from app.domain.redact import redact_pii
+from app.domain.warnings import with_scoring_failed, without_scoring_failed
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services.llm.client import llm_client
@@ -16,24 +17,13 @@ from app.services.llm.scoring import score_resume
 
 logger = logging.getLogger(__name__)
 
-SCORING_FAILED_WARNING = "AI scoring failed. Re-run screening to retry."
-
 
 def mark_scoring_failed(candidate) -> None:
-    """Keep a real extraction warning (OCR etc.) and add the scoring failure after it."""
-    existing = candidate.extraction_warning
-    if existing and SCORING_FAILED_WARNING not in existing:
-        candidate.extraction_warning = f"{existing} {SCORING_FAILED_WARNING}"
-    else:
-        candidate.extraction_warning = existing or SCORING_FAILED_WARNING
+    candidate.extraction_warning = with_scoring_failed(candidate.extraction_warning)
 
 
 def clear_scoring_failed(candidate) -> None:
-    """Remove only the scoring-failure warning; other extraction warnings stay."""
-    existing = candidate.extraction_warning
-    if existing and SCORING_FAILED_WARNING in existing:
-        rest = existing.replace(SCORING_FAILED_WARNING, "").strip()
-        candidate.extraction_warning = rest or None
+    candidate.extraction_warning = without_scoring_failed(candidate.extraction_warning)
 
 
 async def process_session_background(session_id: str):
