@@ -1,4 +1,4 @@
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db.tables import Candidate
 from app.domain.models import ScoreResult
@@ -36,7 +36,7 @@ def _scored_session(db, make_session, monkeypatch, score_session, fake_llm):
 def test_stamp_saved_and_exported(client, engine, score_session, fake_llm, db, make_session, monkeypatch):
     sid = _scored_session(db, make_session, monkeypatch, score_session, fake_llm)
     with Session(engine) as s:
-        c = s.query(Candidate).filter(Candidate.session_id == sid).one()
+        c = s.exec(select(Candidate).where(Candidate.session_id == sid)).one()
         assert c.scored_model == "anthropic:test-model"
         assert c.scored_criteria_version == 3
         cid = c.id

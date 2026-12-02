@@ -1,4 +1,5 @@
 import pytest
+from sqlmodel import select
 
 from app.db.tables import Candidate
 from app.domain.redact import redact_pii
@@ -58,7 +59,7 @@ def test_blind_session_scores_redacted_text(client, score_session, db, make_sess
     assert not any("jane.doe@x.com" in p for p in prompts)
     assert any("[NAME]" in p for p in prompts)
     assert not any("Jane" in p for p in prompts)
-    cand = db.query(Candidate).filter(Candidate.session_id == sid).one()
+    cand = db.exec(select(Candidate).where(Candidate.session_id == sid)).one()
     assert "jane.doe@x.com" in cand.original_text
 
 

@@ -1,6 +1,6 @@
 import asyncio
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db.tables import Candidate, ScreeningSession
 from app.domain.errors import LLMBadOutput
@@ -37,7 +37,7 @@ def _seed(db, make_session, n):
 def _load(engine, sid):
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
-        cands = s.query(Candidate).filter(Candidate.session_id == sid).all()
+        cands = s.exec(select(Candidate).where(Candidate.session_id == sid)).all()
         by_text = {c.original_text: c for c in cands}
         s.expunge_all()
         return sess, by_text
@@ -142,7 +142,7 @@ def test_reprocess_clears_stale_ai_output(client, engine, score_session, db, mak
         sess.insights = {"summary": "old"}
         sess.status = "criteria_updated"
         s.add(sess)
-        cands = s.query(Candidate).filter(Candidate.session_id == sid).all()
+        cands = s.exec(select(Candidate).where(Candidate.session_id == sid)).all()
         for c in cands:
             c.interview_questions = [{"question": "q"}]
             c.decision = "shortlist"
@@ -160,7 +160,7 @@ def test_reprocess_clears_stale_ai_output(client, engine, score_session, db, mak
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
         assert sess.insights is None
-        for c in s.query(Candidate).filter(Candidate.session_id == sid).all():
+        for c in s.exec(select(Candidate).where(Candidate.session_id == sid)).all():
             assert c.interview_questions is None
             assert c.scored_model is None
             assert c.scored_criteria_version is None
@@ -229,7 +229,7 @@ def test_scoring_failure_keeps_real_extraction_warning(
 
     monkeypatch.setattr(scoring, "score_resume", fail)
     sid = _seed(db, make_session, 1)
-    for c in db.query(Candidate).filter(Candidate.session_id == sid).all():
+    for c in db.exec(select(Candidate).where(Candidate.session_id == sid)).all():
         c.extraction_warning = "OCR used"
         db.add(c)
     db.commit()
@@ -251,7 +251,7 @@ def test_successful_score_clears_stale_failure_warning(
 
     monkeypatch.setattr(scoring, "score_resume", fake)
     sid = _seed(db, make_session, 2)
-    for c in db.query(Candidate).filter(Candidate.session_id == sid).all():
+    for c in db.exec(select(Candidate).where(Candidate.session_id == sid)).all():
         c.extraction_warning = FAIL_WARNING
         db.add(c)
     db.commit()
