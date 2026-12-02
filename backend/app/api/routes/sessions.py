@@ -14,18 +14,14 @@ from app.api.deps import (
 from app.api.schemas import (
     CriteriaRefinementRequest,
     CriteriaRefinementResponse,
-    ResultsView,
-    RunRequested,
-    SessionCreate,
     SessionDeleted,
-    SessionDetail,
     SessionResponse,
-    SessionSummary,
 )
 from app.domain.enums import SessionStatus
 from app.services.criteria import CriteriaService
 from app.services.processing import ProcessingService
 from app.services.review import ReviewService
+from app.services.schemas import ResultsView, RunRequested, SessionCreate, SessionDetail, SessionSummary
 from app.workers.job_worker import JobWorker
 
 router = APIRouter(prefix="/screening", tags=["screening"])

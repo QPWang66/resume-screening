@@ -4,11 +4,11 @@ import pytest
 from sqlalchemy import func
 from sqlmodel import select
 
-from app.api.schemas import SessionCreate
 from app.db.tables import CriteriaConversation, ScreeningSession
 from app.domain.enums import SessionStatus
 from app.domain.errors import Conflict, LLMUnavailable
 from app.services.criteria import CriteriaService
+from app.services.schemas import SessionCreate
 
 DRAFT = {"human_readable": "Must know Python.", "structured": {"must_have": ["python"]}}
 REFINED = {

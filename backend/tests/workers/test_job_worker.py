@@ -16,7 +16,6 @@ from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
 from app.domain.warnings import SCORING_FAILED_WARNING
 from app.llm.registry import LLMRegistry
-from app.repositories.jobs import JobRepository
 from app.services import scoring
 from app.services.processing import ProcessingService
 from app.services.scoring import ScoringRunner
@@ -130,7 +129,7 @@ def test_worker_runs_queued_job_to_completion(engine, llm, scored):
         await worker.start()
         try:
             with Session(engine) as db:
-                ProcessingService(db, JobRepository(db)).request_run(sid)  # commits
+                ProcessingService(db).request_run(sid)  # commits
             await asyncio.to_thread(worker.wake)  # sync routes call it from the threadpool
             await _until(_finished(engine, sid), "the job to finish")
         finally:

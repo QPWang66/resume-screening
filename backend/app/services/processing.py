@@ -4,21 +4,21 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session
 
-from app.api.schemas import RunRequested
 from app.domain.enums import SessionStatus
 from app.domain.errors import Conflict
 from app.domain.state import ensure_idle, transition
 from app.repositories.candidates import CandidateRepository
 from app.repositories.jobs import JobRepository
 from app.repositories.sessions import SessionRepository
+from app.services.schemas import RunRequested
 
 NO_RESUMES = "Upload at least one resume first"
 
 
 class ProcessingService:
-    def __init__(self, db: Session, jobs: JobRepository) -> None:
+    def __init__(self, db: Session) -> None:
         self.db = db
-        self.jobs = jobs
+        self.jobs = JobRepository(db)
         self.sessions = SessionRepository(db)
         self.candidates = CandidateRepository(db)
 

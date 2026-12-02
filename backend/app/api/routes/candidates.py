@@ -3,17 +3,11 @@
 from fastapi import APIRouter, Depends, File, UploadFile
 
 from app.api.deps import get_intake_service, get_interview_service, get_review_service
-from app.api.schemas import (
-    CandidateDetail,
-    ImportReport,
-    InterviewQuestionsResponse,
-    ReviewState,
-    ReviewUpdate,
-    UploadReport,
-)
+from app.api.schemas import InterviewQuestionsResponse
 from app.services.intake import IncomingFile, IntakeService
 from app.services.interview import InterviewService
 from app.services.review import ReviewService
+from app.services.schemas import CandidateDetail, ImportReport, ReviewState, ReviewUpdate, UploadReport
 
 router = APIRouter(prefix="/screening", tags=["candidates"])
 

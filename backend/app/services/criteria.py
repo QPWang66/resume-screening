@@ -4,7 +4,6 @@ import logging
 
 from sqlmodel import Session
 
-from app.api.schemas import SessionCreate
 from app.db.tables import ScreeningSession
 from app.domain.enums import SessionStatus
 from app.domain.errors import DomainError, LLMBadOutput, LLMUnavailable
@@ -12,6 +11,7 @@ from app.domain.state import ensure_idle, transition
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
 from app.repositories.sessions import SessionRepository
+from app.services.schemas import SessionCreate
 
 logger = logging.getLogger(__name__)
 

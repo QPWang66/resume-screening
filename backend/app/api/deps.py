@@ -11,7 +11,6 @@ from sqlmodel import Session
 from app.core.config import Settings
 from app.db.engine import session_scope
 from app.llm.registry import LLMRegistry
-from app.repositories.jobs import JobRepository
 from app.services.criteria import CriteriaService
 from app.services.intake import IntakeService
 from app.services.interview import InterviewService
@@ -55,7 +54,7 @@ def get_intake_service(
 
 
 def get_processing_service(db: Session = Depends(get_db)) -> ProcessingService:
-    return ProcessingService(db, JobRepository(db))
+    return ProcessingService(db)
 
 
 def get_review_service(

@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 import pytest
 from sqlmodel import select
 
-from app.api.schemas import ReviewUpdate
 from app.core.config import Settings
 from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
 from app.domain.enums import Decision
@@ -12,6 +11,7 @@ from app.domain.errors import Conflict, LLMBadOutput, NotFound
 from app.services.export import results_csv
 from app.services.interview import InterviewService
 from app.services.review import ReviewService
+from app.services.schemas import ReviewUpdate
 
 SETTINGS = Settings(_env_file=None, LLM_PRICE_INPUT_PER_MTOK=3.0, LLM_PRICE_OUTPUT_PER_MTOK=15.0)
 

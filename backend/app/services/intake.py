@@ -10,7 +10,6 @@ from pathlib import Path
 
 from sqlmodel import Session
 
-from app.api.schemas import FileError, FileWarning, ImportReport, UploadReport
 from app.db.tables import Candidate
 from app.domain.dedupe import text_fingerprint
 from app.domain.state import ensure_idle
@@ -18,6 +17,7 @@ from app.domain.warnings import without_scoring_failed
 from app.repositories.candidates import CandidateRepository
 from app.repositories.sessions import SessionRepository
 from app.services.extraction import extract_text_from_docx, extract_text_from_pdf
+from app.services.schemas import FileError, FileWarning, ImportReport, UploadReport
 
 logger = logging.getLogger(__name__)
 

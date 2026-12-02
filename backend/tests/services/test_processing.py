@@ -7,12 +7,11 @@ from app.db.tables import Candidate, Job, ScreeningSession
 from app.domain.enums import JobStatus, SessionStatus
 from app.domain.errors import Conflict
 from app.domain.warnings import SCORING_FAILED_WARNING
-from app.repositories.jobs import JobRepository
 from app.services.processing import ProcessingService
 
 
 def _service(db) -> ProcessingService:
-    return ProcessingService(db, JobRepository(db))
+    return ProcessingService(db)
 
 
 def _jobs(db, sid) -> list[Job]:

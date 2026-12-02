@@ -6,7 +6,17 @@ from pathlib import Path
 
 from sqlmodel import Session
 
-from app.api.schemas import (
+from app.core.config import Settings
+from app.domain.errors import NotFound
+from app.domain.evidence import unverified_quotes
+from app.domain.redact import redact_pii
+from app.domain.state import ensure_idle
+from app.domain.titles import session_title
+from app.repositories.candidates import CandidateRepository
+from app.repositories.sessions import SessionRepository
+from app.services.export import results_csv
+from app.services.report import render_shortlist_html
+from app.services.schemas import (
     CandidateDetail,
     Pricing,
     ResultsSession,
@@ -18,16 +28,6 @@ from app.api.schemas import (
     SessionSummary,
     SkippedRow,
 )
-from app.core.config import Settings
-from app.domain.errors import NotFound
-from app.domain.evidence import unverified_quotes
-from app.domain.redact import redact_pii
-from app.domain.state import ensure_idle
-from app.domain.titles import session_title
-from app.repositories.candidates import CandidateRepository
-from app.repositories.sessions import SessionRepository
-from app.services.export import results_csv
-from app.services.report import render_shortlist_html
 
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
