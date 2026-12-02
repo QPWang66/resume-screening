@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import Settings
-from app.domain.errors import LLMUnavailable
+from app.domain.errors import LLMUnavailable, StorageError
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.config import LLMConfig
 from app.llm.openai_provider import OpenAICompatibleProvider
@@ -14,6 +14,7 @@ from app.llm.provider import HealthStatus, LLMProvider
 logger = logging.getLogger(__name__)
 
 NO_PROVIDER = "No AI provider is configured. Add an API key in Settings."
+SAVE_FAILED = "Could not save settings"
 
 
 class LLMRegistry:
@@ -65,8 +66,12 @@ class LLMRegistry:
         """Switch provider/model at runtime and remember it across restarts."""
         cfg = cfg.model_copy(update={"api_key": self._key_for(cfg.provider, cfg.api_key)})
         provider = self._build(cfg)
-        self._saved_path.parent.mkdir(parents=True, exist_ok=True)
-        self._saved_path.write_text(cfg.model_dump_json(), encoding="utf-8")
+        try:
+            self._saved_path.parent.mkdir(parents=True, exist_ok=True)
+            self._saved_path.write_text(cfg.model_dump_json(), encoding="utf-8")
+        except OSError as e:  # the active settings stay as they were
+            logger.error("Could not save %s: %s", self._saved_path.name, type(e).__name__)
+            raise StorageError(SAVE_FAILED) from None
         self._config, self._provider = cfg, provider
         logger.info("LLM reconfigured: provider=%s model=%s", cfg.provider, cfg.model)
 

@@ -129,11 +129,25 @@ def test_cors_exposes_request_id(client):
 def test_each_domain_error_maps_to_one_status(tmp_path):
     from fastapi.testclient import TestClient
 
-    from app.domain.errors import Conflict, InvalidTransition, LLMBadOutput, LLMUnavailable, NotFound
+    from app.domain.errors import (
+        Conflict,
+        InvalidTransition,
+        LLMBadOutput,
+        LLMUnavailable,
+        NotFound,
+        StorageError,
+    )
     from app.main import create_app
 
     app = create_app(Settings(_env_file=None, DATABASE_URL=f"sqlite:///{tmp_path / 'x.db'}"))
-    cases = {NotFound: 404, Conflict: 409, InvalidTransition: 409, LLMUnavailable: 502, LLMBadOutput: 502}
+    cases = {
+        NotFound: 404,
+        Conflict: 409,
+        InvalidTransition: 409,
+        LLMUnavailable: 502,
+        LLMBadOutput: 502,
+        StorageError: 500,
+    }
     for kind in cases:
 
         def boom(kind=kind):

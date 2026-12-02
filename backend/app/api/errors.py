@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.domain.errors import Conflict, DomainError, LLMBadOutput, LLMUnavailable, NotFound
+from app.domain.errors import Conflict, DomainError, LLMBadOutput, LLMUnavailable, NotFound, StorageError
 
 # Subclasses follow their base: InvalidTransition is a Conflict, so it is a 409 too
 STATUS: dict[type[DomainError], int] = {
@@ -16,6 +16,7 @@ STATUS: dict[type[DomainError], int] = {
     Conflict: 409,
     LLMUnavailable: 502,
     LLMBadOutput: 502,
+    StorageError: 500,
 }
 
 

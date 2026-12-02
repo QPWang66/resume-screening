@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.domain.errors import LLMUnavailable
+from app.domain.errors import LLMUnavailable, StorageError
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.config import LLMConfig
 from app.llm.openai_provider import OpenAICompatibleProvider
@@ -120,3 +120,13 @@ def test_blocked_model_rejected():
 def test_pasted_api_key_is_trimmed():
     assert LLMConfig(provider="anthropic", model="m", api_key="  sk-ant-x\n").api_key == "sk-ant-x"
     assert LLMConfig(provider="anthropic", model="m", api_key="   ").api_key is None
+
+
+def test_failed_save_is_a_clean_error_and_changes_nothing(tmp_path):
+    path = tmp_path / "llm_settings.json"
+    path.mkdir()  # a folder where the file should go: writing it fails
+    reg = LLMRegistry(_settings(), path)
+    before = reg.public_config()
+    with pytest.raises(StorageError, match=r"^Could not save settings$"):
+        reg.configure(LLMConfig(provider="openai", model="llama3", base_url="http://localhost:11434/v1"))
+    assert reg.public_config() == before

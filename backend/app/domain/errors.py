@@ -24,3 +24,7 @@ class LLMUnavailable(DomainError):
 
 class LLMBadOutput(DomainError):
     pass
+
+
+class StorageError(DomainError):
+    """Something the app keeps on disk could not be written."""

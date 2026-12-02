@@ -271,6 +271,7 @@ See [ADR 0004](docs/adr/0004-llm-provider-protocol.md).
 | `NotFound` | 404 |
 | `Conflict`, `InvalidTransition` | 409 |
 | `LLMUnavailable`, `LLMBadOutput` | 502 |
+| `StorageError` (settings could not be saved) | 500 |
 | Request body validation | 422 (FastAPI's default body) |
 
 Error bodies are `{"detail": "<message>"}` with a message written for the user. The mapping is in
