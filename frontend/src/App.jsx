@@ -177,7 +177,7 @@ function App() {
       setCriteria({
         human_readable: newCriteria.criteria_human_readable,
         structured: newCriteria.criteria_json,
-        changes: newCriteria.changes_made
+        changes_made: newCriteria.changes_made
       });
     } catch (e) {
       console.error(e);
