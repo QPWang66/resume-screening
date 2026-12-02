@@ -45,8 +45,9 @@ copied into four places.
 - Every LLM task is a short function in `app/llm/tasks.py`: format a prompt, call
   `structured_call` with a schema, return a typed model. Services never see JSON text.
 - Tests use a `FakeLLMProvider` that replays canned replies, including fenced, invalid and
-  wrongly shaped ones; every test starts with a provider that refuses to run, so a test can never
-  call a real API by accident.
+  wrongly shaped ones. Every test starts with a provider that refuses to run, and the suite's app
+  is built from default settings (never the developer's `.env` or shell environment), so no real
+  key is even loaded: a test cannot call a real API by accident.
 - A third provider is one adapter class with three methods.
 - Prompt caching stays an Anthropic detail behind `cache_system=True` (the criteria are the
   shared system prompt across a batch). The OpenAI-compatible adapter ignores it (caching there
