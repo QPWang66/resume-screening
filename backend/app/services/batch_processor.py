@@ -7,12 +7,12 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.database import engine
+from app.domain.redact import redact_pii
 from app.models.candidate import Candidate
 from app.models.session import ScreeningSession
 from app.services.llm.client import llm_client
 from app.services.llm.insights import generate_pool_insights
 from app.services.llm.scoring import score_resume
-from app.services.redact import redact_pii
 
 logger = logging.getLogger(__name__)
 

@@ -3,9 +3,9 @@ import json
 
 import pytest
 
+from app.domain.redact import redact_pii
 from app.models.candidate import Candidate
 from app.services import batch_processor
-from app.services.redact import redact_pii
 
 SCORE = {
     "passed_dealbreakers": True,

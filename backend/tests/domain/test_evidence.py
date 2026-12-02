@@ -2,8 +2,8 @@ import json
 
 import pytest
 
+from app.domain.evidence import unverified_quotes
 from app.models.candidate import Candidate
-from app.services.evidence import unverified_quotes
 
 
 def test_flags_invented_quote():

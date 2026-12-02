@@ -10,6 +10,9 @@ from sqlmodel import Session, func, select
 
 from app.config import settings
 from app.database import get_session
+from app.domain.dedupe import text_fingerprint
+from app.domain.evidence import unverified_quotes
+from app.domain.redact import redact_pii
 from app.models.candidate import Candidate
 from app.models.session import CriteriaConversation, ScreeningSession
 from app.schemas.common import (
@@ -21,12 +24,9 @@ from app.schemas.common import (
     SessionResponse,
 )
 from app.services.batch_processor import clear_scoring_failed, process_session_background
-from app.services.dedupe import text_fingerprint
-from app.services.evidence import unverified_quotes
 from app.services.llm.criteria import generate_criteria, refine_criteria
 from app.services.llm.interview import generate_interview_questions
 from app.services.pdf_extractor import extract_text_from_docx, extract_text_from_pdf
-from app.services.redact import redact_pii
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)

@@ -68,7 +68,7 @@ def test_duplicate_within_one_request(client, db, make_session, make_docx):
 
 
 def test_fingerprint():
-    from app.services.dedupe import text_fingerprint
+    from app.domain.dedupe import text_fingerprint
 
     assert text_fingerprint("") is None and text_fingerprint("  \n ") is None
     assert text_fingerprint("Hello  World") == text_fingerprint("hello\nworld")
