@@ -1,5 +1,3 @@
-import asyncio
-
 from sqlmodel import Session
 
 from app.config import settings
@@ -7,7 +5,7 @@ from app.db.engine import engine
 from app.db.tables import Candidate
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
-from app.services import batch_processor
+from app.services import scoring
 
 USAGE = TokenUsage(10, 5)
 RESULT = ScoreResult.model_validate(
@@ -24,21 +22,21 @@ RESULT = ScoreResult.model_validate(
 )
 
 
-def _scored_session(db, make_session, monkeypatch, llm_registry, fake_llm):
+def _scored_session(db, make_session, monkeypatch, score_session, fake_llm):
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    monkeypatch.setattr(scoring, "score_resume", fake)
     fake_llm(lambda s, u: {"summary": ""}, name="anthropic", model="test-model")
     sid = make_session(db, status="processing", criteria_version=3)
     db.add(Candidate(session_id=sid, filename="a.docx", original_text="resume-a"))
     db.commit()
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
+    score_session(sid)
     return sid
 
 
-def test_stamp_saved_and_exported(client, llm_registry, fake_llm, db, make_session, monkeypatch):
-    sid = _scored_session(db, make_session, monkeypatch, llm_registry, fake_llm)
+def test_stamp_saved_and_exported(client, score_session, fake_llm, db, make_session, monkeypatch):
+    sid = _scored_session(db, make_session, monkeypatch, score_session, fake_llm)
     with Session(engine) as s:
         c = s.query(Candidate).filter(Candidate.session_id == sid).one()
         assert c.scored_model == "anthropic:test-model"

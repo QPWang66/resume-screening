@@ -1,14 +1,16 @@
 import asyncio
-import time
 
 from sqlmodel import Session
 
-from app.config import settings
 from app.db.engine import engine
 from app.db.tables import Candidate, ScreeningSession
+from app.domain.errors import LLMBadOutput
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
-from app.services import batch_processor
+from app.services import scoring
+from app.services.scoring import ScoringRunner
+
+BARRIER_TIMEOUT = 5.0  # a barrier still closed after this means the calls weren't concurrent
 
 USAGE = TokenUsage(10, 5)
 RESULT = ScoreResult.model_validate(
@@ -42,49 +44,60 @@ def _load(sid):
         return sess, by_text
 
 
-def test_scores_run_concurrently(client, llm_registry, db, make_session, monkeypatch):
+def test_scores_run_concurrently(client, score_session, db, make_session, monkeypatch):
+    """7 resumes, at most 3 at a time: the first is scored alone (it writes the prompt cache),
+    then the other 6 in two rounds of 3. Every call after the first waits on a 3-party barrier,
+    which only opens when 3 calls are in flight together: without concurrency it times out and
+    the test fails loudly, and no assertion depends on how long anything took."""
+    limit = 3
+    barrier = asyncio.Barrier(limit)
     in_flight = 0
     peak = 0
     events = []
+    timeouts = []
 
     async def fake(provider, text, criteria):
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
         events.append(("start", text))
-        await asyncio.sleep(0.2)
-        events.append(("end", text))
-        in_flight -= 1
+        try:
+            if len(events) > 1:  # every call but the warm-up
+                await asyncio.wait_for(barrier.wait(), BARRIER_TIMEOUT)
+        except TimeoutError:
+            timeouts.append(text)
+            raise
+        finally:
+            in_flight -= 1
+            events.append(("end", text))
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
-    sid = _seed(db, make_session, 6)
+    monkeypatch.setattr(scoring, "score_resume", fake)
+    sid = _seed(db, make_session, 7)
 
-    t0 = time.perf_counter()
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
-    elapsed = time.perf_counter() - t0
+    score_session(sid, concurrency=limit)
 
-    sess, cands = _load(sid)
-    assert elapsed < 0.8, elapsed
-    assert 2 <= peak <= settings.SCORING_CONCURRENCY, peak
+    assert timeouts == [], f"calls never ran {limit} at a time: {timeouts}"
+    assert peak == limit, peak  # concurrent, but never more than the limit
     # Cache warm-up: the first call finishes before any other starts
     assert events[0][0] == "start" and events[1] == ("end", events[0][1]), events[:3]
+    sess, cands = _load(sid)
     assert all(c.processed_at is not None for c in cands.values())
-    assert sess.processed_count == 6
-    assert sess.total_input_tokens == 60
+    assert sess.processed_count == 7
+    assert sess.total_input_tokens == 70
 
 
-def test_one_failure_does_not_stop_batch(client, llm_registry, db, make_session, monkeypatch):
+def test_one_failure_does_not_stop_batch(client, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         await asyncio.sleep(0.05)
         if text == "resume-2":
             raise RuntimeError("boom")
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    monkeypatch.setattr(scoring, "score_resume", fake)
     sid = _seed(db, make_session, 6)
 
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
+    score_session(sid)
 
     sess, cands = _load(sid)
     assert sess.processed_count == 5
@@ -95,16 +108,16 @@ def test_one_failure_does_not_stop_batch(client, llm_registry, db, make_session,
 FAIL_WARNING = "AI scoring failed. Re-run screening to retry."
 
 
-def test_failed_scoring_is_visible_in_results(client, llm_registry, db, make_session, monkeypatch):
+def test_failed_scoring_is_visible_in_results(client, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         if text == "resume-2":
             raise RuntimeError("boom")
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    monkeypatch.setattr(scoring, "score_resume", fake)
     sid = _seed(db, make_session, 3)
 
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
+    score_session(sid)
 
     sess, cands = _load(sid)
     assert sess.processed_count == 2
@@ -117,13 +130,13 @@ def test_failed_scoring_is_visible_in_results(client, llm_registry, db, make_ses
     assert res["session"]["skipped_count"] == 1
 
 
-def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session, monkeypatch):
+def test_reprocess_clears_stale_ai_output(client, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    monkeypatch.setattr(scoring, "score_resume", fake)
     sid = _seed(db, make_session, 3)
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
+    score_session(sid)
 
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
@@ -207,57 +220,50 @@ def test_process_route_refuses_busy_or_empty_sessions(client, db, make_session):
     assert client.post("/api/screening/nope/process").status_code == 404
 
 
-def test_crash_fails_session_and_its_job(client, llm_registry, db, make_session, monkeypatch):
-    from app.db.tables import Job
+def test_scoring_failure_keeps_real_extraction_warning(client, score_session, db, make_session, monkeypatch):
+    async def fail(provider, text, criteria):
+        raise LLMBadOutput("The AI reply did not match the expected format")
 
+    monkeypatch.setattr(scoring, "score_resume", fail)
     sid = _seed(db, make_session, 1)
-    job = Job(session_id=sid)
-    db.add(job)
+    for c in db.query(Candidate).filter(Candidate.session_id == sid).all():
+        c.extraction_warning = "OCR used"
+        db.add(c)
     db.commit()
 
-    async def boom(session_id, llm):
-        raise RuntimeError("bug")
-
-    monkeypatch.setattr(batch_processor, "_process_session_async", boom)
-    asyncio.run(batch_processor.process_session_background(sid, llm_registry))
-
-    with Session(engine) as s:
-        assert s.get(ScreeningSession, sid).status == "failed"
-        failed = s.get(Job, job.id)
-        assert (failed.status, failed.error) == ("failed", "RuntimeError")
+    score_session(sid)
+    assert _load(sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
+    with Session(engine) as s:  # a second failed run doesn't repeat the warning
+        s.get(ScreeningSession, sid).status = "processing"
+        s.commit()
+    score_session(sid)
+    assert _load(sid)[1]["resume-1"].extraction_warning == f"OCR used {FAIL_WARNING}"
 
 
-def test_scoring_failure_keeps_real_extraction_warning():
-    c = Candidate(session_id="x", filename="a.pdf", extraction_warning="OCR used")
-    batch_processor.mark_scoring_failed(c)
-    assert c.extraction_warning == f"OCR used {FAIL_WARNING}"
-    batch_processor.mark_scoring_failed(c)  # idempotent
-    assert c.extraction_warning == f"OCR used {FAIL_WARNING}"
-    batch_processor.clear_scoring_failed(c)
-    assert c.extraction_warning == "OCR used"
-
-
-def test_successful_score_clears_stale_failure_warning(client, llm_registry, db, make_session, monkeypatch):
+def test_successful_score_clears_stale_failure_warning(client, score_session, db, make_session, monkeypatch):
     async def fake(provider, text, criteria):
         return RESULT, USAGE
 
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
+    monkeypatch.setattr(scoring, "score_resume", fake)
     sid = _seed(db, make_session, 2)
     for c in db.query(Candidate).filter(Candidate.session_id == sid).all():
         c.extraction_warning = FAIL_WARNING
         db.add(c)
     db.commit()
 
-    asyncio.run(batch_processor._process_session_async(sid, llm_registry))
+    score_session(sid)
 
     _, cands = _load(sid)
     assert all(c.processed_at is not None for c in cands.values())
     assert all(c.extraction_warning is None for c in cands.values())
 
 
-def test_background_task_runs_on_server_loop():
+def test_scoring_runs_on_the_server_loop():
     # A sync wrapper using asyncio.run in a worker thread hangs forever on real servers:
     # the shared async LLM client's pooled connections belong to the server's loop.
     import inspect
 
-    assert inspect.iscoroutinefunction(batch_processor.process_session_background)
+    from app.workers.job_worker import JobWorker
+
+    assert inspect.iscoroutinefunction(ScoringRunner.run)
+    assert inspect.iscoroutinefunction(JobWorker.start)

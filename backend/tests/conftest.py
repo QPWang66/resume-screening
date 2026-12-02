@@ -1,5 +1,6 @@
 """Shared pytest fixtures. Env vars are set before `app` is imported."""
 
+import asyncio
 import io
 import json
 import os
@@ -17,12 +18,16 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
+from app.config import settings  # noqa: E402
 from app.db.engine import engine  # noqa: E402
-from app.db.tables import ScreeningSession  # noqa: E402
+from app.db.tables import Job, ScreeningSession  # noqa: E402
+from app.domain.enums import JobStatus  # noqa: E402
 from app.domain.usage import TokenUsage  # noqa: E402
 from app.llm.provider import HealthStatus  # noqa: E402
 from app.llm.registry import LLMRegistry  # noqa: E402
 from app.main import app  # noqa: E402
+from app.repositories.jobs import JobRepository  # noqa: E402
+from app.services.scoring import ScoringRunner  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -32,6 +37,26 @@ def client():
         # A test that wants queued jobs run calls `run_jobs()`.
         c.portal.call(app.state.worker.stop)
         yield c
+
+
+@pytest.fixture
+def score_session(llm_registry):
+    """`score_session(sid, concurrency=...)` scores one session as its job would, without the worker:
+    a running job row, `ScoringRunner.run`, then the job closed (so a later run may start)."""
+
+    def _score(sid: str, *, concurrency: int = settings.SCORING_CONCURRENCY) -> None:
+        with Session(engine) as s:
+            job = Job(session_id=sid, status=JobStatus.RUNNING, attempts=1)
+            s.add(job)
+            s.commit()
+            s.refresh(job)
+            s.expunge(job)
+        asyncio.run(ScoringRunner(engine, llm_registry, concurrency).run(job))
+        with Session(engine) as s:
+            JobRepository(s).mark_done(job.id)
+            s.commit()
+
+    return _score
 
 
 @pytest.fixture
