@@ -1,5 +1,5 @@
-Resume Screener - Resume Screener
-=============================================
+Resume Screener
+===============
 
 START
   1. Unzip this folder somewhere, for example your Documents.

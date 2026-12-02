@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: draft-backend
+    container_name: resume-screener-backend
     env_file:
       - .env
     environment:
@@ -27,7 +27,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: draft-frontend
+    container_name: resume-screener-frontend
     ports:
       - "3000:80"
     depends_on:

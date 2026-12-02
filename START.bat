@@ -8,8 +8,8 @@ set "VENV=%LOCALAPPDATA%\ResumeScreener\venv"
 set "PY312=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 
 echo.
-echo   Resume Screener - Resume Screener
-echo   ----------------------------------------------
+echo   Resume Screener
+echo   ---------------
 echo.
 
 :: Already running? Just open it.

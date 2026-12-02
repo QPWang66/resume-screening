@@ -5,7 +5,7 @@ import sys
 import tempfile
 from typing import Callable
 
-_tmp = tempfile.mkdtemp(prefix="draft-tests-")
+_tmp = tempfile.mkdtemp(prefix="resume-screener-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'test.db')}"
 os.environ["UPLOAD_DIR"] = os.path.join(_tmp, "uploads")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
