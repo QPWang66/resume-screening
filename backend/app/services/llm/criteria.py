@@ -1,7 +1,7 @@
 import json
 
-from app.prompts.criteria_gen import CRITERIA_GEN_SYSTEM, CRITERIA_GEN_USER_TEMPLATE
-from app.prompts.criteria_refine import CRITERIA_REFINE_SYSTEM, CRITERIA_REFINE_USER_TEMPLATE
+from app.llm.prompts.criteria_gen import CRITERIA_GEN_SYSTEM, CRITERIA_GEN_USER_TEMPLATE
+from app.llm.prompts.criteria_refine import CRITERIA_REFINE_SYSTEM, CRITERIA_REFINE_USER_TEMPLATE
 from app.services.llm.client import llm_client
 
 

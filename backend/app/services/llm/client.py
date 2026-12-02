@@ -9,7 +9,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-from app.schemas.config import LLMConfig, is_blocked_model
+from app.llm.config import LLMConfig, is_blocked_model
 
 # Settings saved from the app's Settings dialog, next to the database (data/ is never committed).
 # Plain text, like a .env file: it's a local single-user tool.

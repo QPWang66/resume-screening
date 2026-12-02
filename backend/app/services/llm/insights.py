@@ -1,7 +1,7 @@
 import json
 
 from app.domain.models import PoolInsights
-from app.prompts.pool_insights import POOL_INSIGHTS_SYSTEM, POOL_INSIGHTS_USER_TEMPLATE
+from app.llm.prompts.pool_insights import POOL_INSIGHTS_SYSTEM, POOL_INSIGHTS_USER_TEMPLATE
 from app.services.llm.client import llm_client
 
 

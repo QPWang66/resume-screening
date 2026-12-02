@@ -1,7 +1,7 @@
 import json
 
 from app.domain.models import InterviewQuestions
-from app.prompts.interview_questions import (
+from app.llm.prompts.interview_questions import (
     INTERVIEW_QUESTIONS_SYSTEM,
     INTERVIEW_QUESTIONS_USER_TEMPLATE,
 )

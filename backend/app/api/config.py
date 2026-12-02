@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 
 from app.config import settings
-from app.schemas.config import LLMConfig
+from app.llm.config import LLMConfig
 from app.services.llm.client import llm_client, save_config
 
 router = APIRouter(prefix="/config", tags=["config"])

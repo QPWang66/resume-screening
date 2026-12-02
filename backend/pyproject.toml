@@ -18,7 +18,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fa
 # SQLModel relationship targets are string forward references
 "app/models/*.py" = ["F821"]
 # Prompt templates: long lines and blank-line whitespace are part of the prompt text
-"app/prompts/*.py" = ["E501", "W293"]
+"app/llm/prompts/*.py" = ["E501", "W293"]
 # Inline CSS/HTML and a long stop-word list; wrapping hurts readability
 "app/services/report.py" = ["E501"]
 "app/domain/redact.py" = ["E501"]

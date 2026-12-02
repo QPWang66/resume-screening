@@ -142,7 +142,7 @@ def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
 
 
 def test_pasted_api_key_is_trimmed():
-    from app.schemas.config import LLMConfig
+    from app.llm.config import LLMConfig
 
     assert LLMConfig(provider="anthropic", model="m", api_key="  sk-ant-x\n").api_key == "sk-ant-x"
     assert LLMConfig(provider="anthropic", model="m", api_key="   ").api_key is None
