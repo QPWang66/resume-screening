@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from app.db.tables import ScreeningSession
 from app.domain.enums import SessionStatus
-from app.domain.errors import DomainError, LLMBadOutput, LLMUnavailable
+from app.domain.errors import Conflict, DomainError, LLMBadOutput, LLMUnavailable
 from app.domain.state import ensure_idle, transition
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
@@ -71,10 +71,18 @@ class CriteriaService:
             logger.error("Criteria refinement failed: %s", type(e).__name__)
             raise
 
+        # The call took seconds: re-read the session. If a run started meanwhile, record the
+        # tokens spent but leave the criteria the run locked.
+        self.db.refresh(s)
+        s.add_usage(usage)
+        try:
+            ensure_idle(s.status, "refine criteria")
+        except Conflict:
+            self.db.commit()
+            raise
         s.criteria_human_readable = refined.human_readable
         s.criteria = refined.structured
         s.criteria_version += 1
-        s.add_usage(usage)
         # Criteria changed after scoring: the scores are stale until the session is re-run
         if s.status == SessionStatus.COMPLETED:
             s.status = transition(s.status, SessionStatus.CRITERIA_UPDATED)

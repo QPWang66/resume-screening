@@ -79,3 +79,23 @@ def test_llm_failure_is_logged_by_type_without_a_traceback(client, db, make_sess
     [record] = [r for r in caplog.records if r.name == "app.services.interview"]
     assert record.getMessage() == "Interview question generation failed: LLMUnavailable"
     assert record.exc_info is None
+
+
+def test_tokens_added_during_the_call_are_kept(client, db, engine, make_session, fake_llm):
+    from sqlmodel import Session
+
+    sid, cid = _seed(db, make_session)
+
+    def scoring_adds_tokens_meanwhile(system, user):
+        with Session(engine) as other:
+            s = other.get(ScreeningSession, sid)
+            s.total_input_tokens, s.total_output_tokens = 1000, 500
+            other.add(s)
+            other.commit()
+        return {"questions": QS}
+
+    fake_llm(scoring_adds_tokens_meanwhile)
+    assert client.post(_url(sid, cid)).status_code == 200
+    db.expire_all()
+    s = db.get(ScreeningSession, sid)
+    assert (s.total_input_tokens, s.total_output_tokens) == (1010, 505)

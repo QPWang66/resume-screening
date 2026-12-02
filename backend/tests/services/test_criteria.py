@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from sqlalchemy import func
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from app.db.tables import CriteriaConversation, ScreeningSession
 from app.domain.enums import SessionStatus
@@ -83,3 +83,26 @@ def test_refine_draft_keeps_status_and_logs_pasted_criteria_generically(
     turns = db.exec(select(CriteriaConversation).where(CriteriaConversation.session_id == sid)).all()
     assert [t.message for t in turns] == ["Paste criteria"]
     assert "CURRENT REQUEST: 1. Python\n2. SQL" in fake.calls[0]["user"]
+
+
+def test_refine_does_not_change_criteria_a_run_started_meanwhile(
+    db, engine, make_session, llm_registry, fake_llm
+):
+    sid = make_session(db, status=SessionStatus.COMPLETED, criteria_human_readable="old", criteria={"a": 1})
+
+    def run_starts_while_model_answers(system, user):
+        with Session(engine) as other:  # the user pressed Re-run during the call
+            s = other.get(ScreeningSession, sid)
+            s.status, s.total_input_tokens = SessionStatus.QUEUED, 1000
+            other.add(s)
+            other.commit()
+        return REFINED
+
+    fake_llm(run_starts_while_model_answers)
+    with pytest.raises(Conflict):
+        asyncio.run(CriteriaService(db, llm_registry).refine(sid, "Add SQL"))
+    db.expire_all()
+    stored = db.get(ScreeningSession, sid)
+    assert (stored.status, stored.criteria, stored.criteria_version) == (SessionStatus.QUEUED, {"a": 1}, 1)
+    assert stored.total_input_tokens == 1010  # the run's write kept, this call's tokens added
+    assert db.exec(select(CriteriaConversation).where(CriteriaConversation.session_id == sid)).all() == []

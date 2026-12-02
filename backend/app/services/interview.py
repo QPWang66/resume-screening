@@ -52,6 +52,9 @@ class InterviewService:
                 raise LLMBadOutput(UNUSABLE) from None
             raise
 
+        # The call took seconds; a scoring run may have added tokens meanwhile. Add to the
+        # current totals, not the ones read before the call.
+        self.db.refresh(s)
         s.add_usage(usage)
         self.sessions.add(s)
         if not questions:
