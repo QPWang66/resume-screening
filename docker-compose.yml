@@ -29,7 +29,8 @@ services:
       dockerfile: Dockerfile
     container_name: resume-screener-frontend
     ports:
-      - "3000:80"
+      # Localhost only: nginx proxies /api, so this port reaches the unauthenticated API too.
+      - "127.0.0.1:3000:80"
     depends_on:
       - backend
     restart: unless-stopped
