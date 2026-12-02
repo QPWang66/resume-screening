@@ -5,13 +5,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.middleware import RequestIdMiddleware
 from app.config import settings
+from app.core.logging import configure_logging
 from app.database import create_db_and_tables
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    configure_logging(settings.LOG_LEVEL)
     create_db_and_tables()
     yield
     # Shutdown
@@ -34,6 +37,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Added last so it is outermost: request ID is set before CORS and routes run.
+app.add_middleware(RequestIdMiddleware)
 
 
 @app.get("/health")

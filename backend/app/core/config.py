@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     LLM_BASE_URL: str | None = "http://localhost:11434/v1"
     LLM_MODEL: str = "claude-sonnet-5-5"
     SCORING_CONCURRENCY: int = 5
+    LLM_TIMEOUT_SECONDS: float = 120
+    LLM_MAX_RETRIES: int = 3
+    JOB_MAX_ATTEMPTS: int = 3
+
+    # Logging
+    LOG_LEVEL: str = "INFO"
 
     # Optional model prices, USD per 1M tokens. Unset input/output -> UI shows token counts only.
     LLM_PRICE_INPUT_PER_MTOK: float | None = None
