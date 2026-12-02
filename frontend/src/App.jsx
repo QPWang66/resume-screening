@@ -206,12 +206,20 @@ function App() {
     let interval;
     if (step === 'processing') {
       interval = setInterval(async () => {
-        const res = await fetch(`${API_Base}/screening/${sessionId}/results`);
-        const data = await res.json();
-        setResults(data); // data has session and candidates
+        // While the server restarts (and resumes the run) a request can fail or return an
+        // error: skip that tick and keep the last progress on screen
+        try {
+          const res = await fetch(`${API_Base}/screening/${sessionId}/results`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!data?.session) return;
+          setResults(data); // data has session and candidates
 
-        if (['completed', 'failed'].includes(data.session.status)) {
-          clearInterval(interval);
+          if (['completed', 'failed'].includes(data.session.status)) {
+            clearInterval(interval);
+          }
+        } catch {
+          // Server unreachable for a moment: try again on the next tick
         }
       }, 1000);
     }
