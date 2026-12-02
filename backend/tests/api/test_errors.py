@@ -67,7 +67,7 @@ def test_delete_while_screening_runs_is_409_and_keeps_the_session(client, db, ma
         sid = make_session(db, status=status)
         r = client.delete(f"/api/screening/{sid}")
         assert r.status_code == 409
-        assert r.json() == {"detail": "Cannot delete a screening while screening is running"}
+        assert r.json() == {"detail": "Cannot delete this session while screening is running"}
         assert client.get(f"/api/screening/{sid}").status_code == 200
 
 

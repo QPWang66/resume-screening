@@ -76,7 +76,7 @@ class ReviewService:
     def delete_session(self, id: str, upload_dir: Path) -> None:
         """Delete the session's rows, then its uploaded resumes (personal data). Refused while
         screening runs: the worker would go on writing to the deleted rows."""
-        ensure_idle(self.sessions.get(id).status, "delete a screening")
+        ensure_idle(self.sessions.get(id).status, "delete this session")
         self.sessions.delete_cascade(id)
         self.db.commit()
         shutil.rmtree(upload_dir / id, ignore_errors=True)
