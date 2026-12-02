@@ -8,8 +8,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.db.engine import get_session
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
 from app.services.report import render_shortlist_html
 
 router = APIRouter(prefix="/screening", tags=["export"])

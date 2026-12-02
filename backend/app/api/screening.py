@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import shutil
@@ -10,14 +9,14 @@ from sqlmodel import Session, func, select
 from app.api.deps import get_llm
 from app.config import settings
 from app.db.engine import get_session
+from app.db.tables import Candidate, CriteriaConversation, ScreeningSession
 from app.domain.dedupe import text_fingerprint
+from app.domain.enums import Decision, SessionStatus
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
 from app.domain.titles import session_title
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
-from app.models.candidate import Candidate
-from app.models.session import CriteriaConversation, ScreeningSession
 from app.schemas.common import (
     CandidateDetailResponse,
     CandidateReviewUpdate,
@@ -43,7 +42,7 @@ async def list_sessions(db: Session = Depends(get_session)):
     shortlisted = dict(
         db.exec(
             select(Candidate.session_id, func.count())
-            .where(Candidate.decision == "shortlist")
+            .where(Candidate.decision == Decision.SHORTLIST)
             .group_by(Candidate.session_id)
         ).all()
     )
@@ -72,7 +71,7 @@ async def get_screening_session(session_id: str, db: Session = Depends(get_sessi
         "status": session.status,
         "blind_mode": bool(session.blind_mode),
         "criteria_human_readable": session.criteria_human_readable,
-        "criteria_json": json.loads(session.criteria_json) if session.criteria_json else None,
+        "criteria_json": session.criteria,
     }
 
 
@@ -111,8 +110,8 @@ async def start_screening(
             llm.provider, request.job_description, request.hr_notes or ""
         )
         db_session.criteria_human_readable = draft.human_readable
-        db_session.criteria_json = json.dumps(draft.structured) if draft.structured else "{}"
-        db_session.status = "draft"
+        db_session.criteria = draft.structured or {}
+        db_session.status = SessionStatus.DRAFT
         # Track token usage
         db_session.total_input_tokens = usage.input_tokens
         db_session.total_output_tokens = usage.output_tokens
@@ -124,13 +123,12 @@ async def start_screening(
     session.commit()
     session.refresh(db_session)
 
-    # Manually construct response to parse JSON string
     return SessionResponse(
         id=str(db_session.id),
         status=db_session.status,
         created_at=db_session.created_at,
         criteria_human_readable=db_session.criteria_human_readable,
-        criteria_json=json.loads(db_session.criteria_json) if db_session.criteria_json else None,
+        criteria_json=db_session.criteria,
         total_resumes=db_session.total_resumes,
         processed_count=db_session.processed_count,
         qualified_count=db_session.qualified_count,
@@ -281,7 +279,7 @@ async def refine_session_criteria(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    current_json = json.loads(session.criteria_json) if session.criteria_json else {}
+    current_json = session.criteria or {}
 
     # Fetch conversation history
     history_records = db.exec(
@@ -304,15 +302,15 @@ async def refine_session_criteria(
 
         # update session
         session.criteria_human_readable = new_criteria.human_readable
-        session.criteria_json = json.dumps(new_criteria.structured)
+        session.criteria = new_criteria.structured
         session.criteria_version += 1
         # Accumulate token usage
         session.total_input_tokens = (session.total_input_tokens or 0) + usage.input_tokens
         session.total_output_tokens = (session.total_output_tokens or 0) + usage.output_tokens
 
         # If criteria changed after processing, mark as needing re-process
-        if session.status == "completed":
-            session.status = "criteria_updated"
+        if session.status == SessionStatus.COMPLETED:
+            session.status = SessionStatus.CRITERIA_UPDATED
 
         # Log conversation
         conv = CriteriaConversation(
@@ -326,7 +324,7 @@ async def refine_session_criteria(
             "criteria_human_readable": session.criteria_human_readable,
             "criteria_json": new_criteria.structured,
             "changes_made": new_criteria.changes_made,
-            "needs_reprocess": session.status == "criteria_updated",
+            "needs_reprocess": session.status == SessionStatus.CRITERIA_UPDATED,
         }
     except Exception as e:
         logger.exception("Criteria refinement failed")
@@ -345,7 +343,7 @@ async def process_resumes(
         raise HTTPException(status_code=404, detail="Session not found")
 
     # Check if this is a re-process (criteria updated after completion)
-    is_reprocess = session.status == "criteria_updated"
+    is_reprocess = session.status == SessionStatus.CRITERIA_UPDATED
 
     if is_reprocess:
         # Reset candidate scores for re-processing
@@ -355,12 +353,12 @@ async def process_resumes(
             c.rejection_reason = None
             c.final_score = None
             c.one_liner = None
-            c.category_scores_json = None
-            c.strengths_json = None
-            c.concerns_json = None
-            c.highlights_json = None
+            c.category_scores = None
+            c.strengths = None
+            c.concerns = None
+            c.highlights = None
             c.processed_at = None
-            c.interview_questions_json = None
+            c.interview_questions = None
             c.scored_model = None
             c.scored_criteria_version = None
             clear_scoring_failed(c)
@@ -368,9 +366,9 @@ async def process_resumes(
         # Reset session counters but keep token usage (cumulative)
         session.processed_count = 0
         session.qualified_count = 0
-        session.insights_json = None
+        session.insights = None
 
-    session.status = "processing"
+    session.status = SessionStatus.PROCESSING
     session.criteria_locked_at = datetime.now(UTC)
     db.add(session)
     db.commit()
@@ -457,7 +455,7 @@ async def get_results(session_id: str, db: Session = Depends(get_session)):
             "pricing": pricing,
         },
         "candidates": candidate_list,
-        "insights": json.loads(session.insights_json) if session.insights_json else {},
+        "insights": session.insights or {},
     }
 
 
@@ -467,7 +465,7 @@ async def get_candidate_detail(session_id: str, candidate_id: str, db: Session =
     if not candidate or candidate.session_id != session_id:
         raise HTTPException(status_code=404, detail="Candidate not found")
 
-    category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
+    category_scores = candidate.category_scores
     session = db.get(ScreeningSession, session_id)
     seen_text = (
         redact_pii(candidate.original_text) if session and session.blind_mode else candidate.original_text
@@ -480,16 +478,14 @@ async def get_candidate_detail(session_id: str, candidate_id: str, db: Session =
         one_liner=candidate.one_liner,
         rejection_reason=candidate.rejection_reason,
         category_scores=category_scores,
-        strengths=json.loads(candidate.strengths_json) if candidate.strengths_json else None,
-        concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else None,
-        highlights=json.loads(candidate.highlights_json) if candidate.highlights_json else None,
+        strengths=candidate.strengths,
+        concerns=candidate.concerns,
+        highlights=candidate.highlights,
         original_text=candidate.original_text,
         decision=candidate.decision,
         notes=candidate.notes,
         unverified_evidence=unverified_quotes(seen_text, category_scores),
-        interview_questions=json.loads(candidate.interview_questions_json)
-        if candidate.interview_questions_json
-        else None,
+        interview_questions=candidate.interview_questions,
         scored_model=candidate.scored_model,
         scored_criteria_version=candidate.scored_criteria_version,
     )
@@ -509,13 +505,13 @@ async def suggest_interview_questions(
         raise HTTPException(status_code=409, detail="Candidate has not been scored yet")
     session = db.get(ScreeningSession, session_id)
 
-    category_scores = json.loads(candidate.category_scores_json) if candidate.category_scores_json else None
+    category_scores = candidate.category_scores
     resume_text = redact_pii(candidate.original_text) if session.blind_mode else candidate.original_text
     try:
         questions, usage = await tasks.suggest_interview_questions(
             llm.provider,
-            criteria=json.loads(session.criteria_json) if session.criteria_json else {},
-            concerns=json.loads(candidate.concerns_json) if candidate.concerns_json else [],
+            criteria=session.criteria or {},
+            concerns=candidate.concerns or [],
             category_scores=category_scores,
             claims=unverified_quotes(resume_text, category_scores),
             resume_text=resume_text,
@@ -537,7 +533,7 @@ async def suggest_interview_questions(
         db.commit()
         raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
     stored = [q.model_dump() for q in questions]
-    candidate.interview_questions_json = json.dumps(stored)
+    candidate.interview_questions = stored
     db.add(candidate)
     db.add(session)
     db.commit()

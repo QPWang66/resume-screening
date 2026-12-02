@@ -4,9 +4,9 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.db.engine import engine
+from app.db.tables import Candidate
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
-from app.models.candidate import Candidate
 from app.services import batch_processor
 
 USAGE = TokenUsage(10, 5)

@@ -7,7 +7,7 @@ from alembic import context
 from sqlalchemy import Connection
 from sqlmodel import SQLModel
 
-import app.models  # noqa: F401  (registers the tables; only autogenerate reads the metadata)
+import app.db.tables  # noqa: F401  (registers the tables; only autogenerate reads the metadata)
 from app.core.config import settings
 from app.db.engine import make_engine
 

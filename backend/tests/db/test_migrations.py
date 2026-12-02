@@ -7,11 +7,13 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect, text
-from sqlmodel import SQLModel
+from sqlmodel import Session, SQLModel
 
-import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
 from app.db.engine import make_engine
 from app.db.migrate import upgrade_database
+from app.db.tables import Candidate, ScreeningSession
+from app.domain.enums import Decision, SessionStatus
+from app.domain.usage import TokenUsage
 
 LEGACY_SQL = Path(__file__).with_name("legacy_schema.sql")
 HEAD = "0001"
@@ -83,6 +85,14 @@ def test_legacy_db_upgrades(tmp_path, engine_for):
         assert rows[0].category_scores_json == '{"skills": {"score": 90, "evidence": "Ten years of SQL"}}'
         assert conn.execute(text("SELECT count(*) FROM criteria_conversations")).scalar_one() == 1
 
+    with Session(engine) as db:
+        jane = db.get(Candidate, "cand-jane")
+        assert jane.category_scores == {"skills": {"score": 90, "evidence": "Ten years of SQL"}}
+        assert jane.strengths == ["SQL"] and jane.decision == Decision.SHORTLIST
+        done = db.get(ScreeningSession, "legacy-done")
+        assert done.criteria == {"must_have": ["sql"]} and done.insights == {"summary": "Strong pool"}
+        assert done.status == SessionStatus.COMPLETED
+
 
 def test_upgrade_is_rerunnable(tmp_path, engine_for):
     _legacy_db(tmp_path / "legacy.db")
@@ -105,3 +115,41 @@ def test_migrations_match_models(engine_for):
     with engine.connect() as conn:
         ctx = MigrationContext.configure(conn, opts={"compare_type": False})
         assert compare_metadata(ctx, SQLModel.metadata) == []
+
+
+def test_status_roundtrip_stores_lowercase(db, make_session):
+    sid = make_session(db, status=SessionStatus.QUEUED)
+    db.add(Candidate(session_id=sid, filename="a.pdf", decision=Decision.SHORTLIST))
+    db.commit()
+
+    assert (
+        db.execute(text("SELECT status FROM screening_sessions WHERE id = :id"), {"id": sid}).scalar_one()
+        == "queued"
+    )
+    raw = db.execute(text("SELECT decision FROM candidates WHERE session_id = :id"), {"id": sid}).scalar_one()
+    assert raw == "shortlist"
+
+
+def test_json_columns_store_json_text_and_sql_null(db, make_session):
+    sid = make_session(db, criteria={"must_have": ["sql"]})
+    db.add(Candidate(session_id=sid, filename="a.pdf", concerns=["No cloud"]))
+    db.commit()
+
+    row = db.execute(
+        text("SELECT concerns_json, strengths_json FROM candidates WHERE session_id = :id"), {"id": sid}
+    ).one()
+    assert row.concerns_json == '["No cloud"]'
+    assert row.strengths_json is None  # SQL NULL, not the JSON text 'null'
+    raw = db.execute(
+        text("SELECT criteria_json FROM screening_sessions WHERE id = :id"), {"id": sid}
+    ).scalar_one()
+    assert raw == '{"must_have": ["sql"]}'
+
+
+def test_session_usage_accumulates():
+    s = ScreeningSession(job_description="x", keep_count=1)
+    assert s.usage == TokenUsage.ZERO
+    s.add_usage(TokenUsage(10, 5, 2, 1))
+    s.add_usage(TokenUsage(1, 1))
+    assert s.usage == TokenUsage(11, 6, 2, 1)
+    assert (s.total_input_tokens, s.total_cache_read_tokens) == (11, 1)

@@ -1,7 +1,6 @@
 from sqlmodel import select
 
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
 
 LONG = "Engineer with ten years of professional experience building backend services"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

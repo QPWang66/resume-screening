@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlmodel import select
 
 from app.config import settings
-from app.models.candidate import Candidate
+from app.db.tables import Candidate
 
 # Extractor treats text under 50 chars as empty, so test resumes need some length
 LONG = "Engineer with ten years of professional experience building backend services"

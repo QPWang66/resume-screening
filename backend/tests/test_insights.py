@@ -3,10 +3,9 @@ import asyncio
 from sqlmodel import Session
 
 from app.db.engine import engine
+from app.db.tables import Candidate, ScreeningSession
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
 from app.services import batch_processor
 
 RESULT = {

@@ -1,9 +1,7 @@
-import json
-
 import pytest
 
+from app.db.tables import Candidate
 from app.domain.evidence import unverified_quotes
-from app.models.candidate import Candidate
 
 
 def test_flags_invented_quote():
@@ -39,11 +37,9 @@ def test_api_returns_unverified(client, db, make_session):
         session_id=sid,
         filename="a.pdf",
         original_text="Built SQL dashboards for the finance team",
-        category_scores_json=json.dumps(
-            {
-                "sql": {"score": 70, "evidence": ["Built SQL dashboards", "Led a team of 40 engineers"]},
-            }
-        ),
+        category_scores={
+            "sql": {"score": 70, "evidence": ["Built SQL dashboards", "Led a team of 40 engineers"]},
+        },
     )
     db.add(c)
     db.commit()

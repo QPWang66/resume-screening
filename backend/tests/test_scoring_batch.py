@@ -5,10 +5,9 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.db.engine import engine
+from app.db.tables import Candidate, ScreeningSession
 from app.domain.models import ScoreResult
 from app.domain.usage import TokenUsage
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
 from app.services import batch_processor
 
 USAGE = TokenUsage(10, 5)
@@ -132,12 +131,12 @@ def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session
 
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
-        sess.insights_json = '{"summary": "old"}'
+        sess.insights = {"summary": "old"}
         sess.status = "criteria_updated"
         s.add(sess)
         cands = s.query(Candidate).filter(Candidate.session_id == sid).all()
         for c in cands:
-            c.interview_questions_json = '["q"]'
+            c.interview_questions = [{"question": "q"}]
             c.decision = "shortlist"
             c.notes = "keep me"
             assert c.scored_model and c.scored_criteria_version is not None
@@ -152,9 +151,9 @@ def test_reprocess_clears_stale_ai_output(client, llm_registry, db, make_session
 
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)
-        assert sess.insights_json is None
+        assert sess.insights is None
         for c in s.query(Candidate).filter(Candidate.session_id == sid).all():
-            assert c.interview_questions_json is None
+            assert c.interview_questions is None
             assert c.scored_model is None
             assert c.scored_criteria_version is None
             assert c.decision == "shortlist"

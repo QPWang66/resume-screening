@@ -1,20 +1,18 @@
-import json
 from datetime import UTC, datetime
 
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
 
 QS = [{"question": f"Question {i}?", "why": f"reason {i}"} for i in range(1, 6)]
 
 
 def _seed(db, make_session, scored=True):
-    sid = make_session(db, criteria_json=json.dumps({"must_have": ["python"]}))
+    sid = make_session(db, criteria={"must_have": ["python"]})
     c = Candidate(
         session_id=sid,
         filename="a.docx",
         original_text="Built APIs in Python.",
-        concerns_json=json.dumps(["no cloud experience"]),
-        category_scores_json=json.dumps({"skills": {"score": 80, "evidence": "Led a team of 40 engineers"}}),
+        concerns=["no cloud experience"],
+        category_scores={"skills": {"score": 80, "evidence": "Led a team of 40 engineers"}},
         processed_at=datetime.now(UTC) if scored else None,
     )
     db.add(c)

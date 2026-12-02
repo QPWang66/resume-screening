@@ -11,7 +11,7 @@ from sqlmodel import select
 
 from app.db.engine import make_engine
 from app.db.migrate import upgrade_database
-from app.models import Candidate
+from app.db.tables import Candidate
 
 
 def test_legacy_schema_gets_new_columns(client, monkeypatch):

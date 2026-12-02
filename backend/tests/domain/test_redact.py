@@ -1,10 +1,9 @@
 import asyncio
-import json
 
 import pytest
 
+from app.db.tables import Candidate
 from app.domain.redact import redact_pii
-from app.models.candidate import Candidate
 from app.services import batch_processor
 
 SCORE = {
@@ -48,7 +47,7 @@ def test_name_words_replaced_later_and_urls():
 
 def test_blind_session_scores_redacted_text(client, llm_registry, db, make_session, fake_llm):
     fake = fake_llm(lambda system, user: dict(SCORE))
-    sid = make_session(db, status="processing", blind_mode=True, criteria_json="{}")
+    sid = make_session(db, status="processing", blind_mode=True, criteria={})
     db.add(
         Candidate(
             session_id=sid, filename="a.docx", original_text="Jane Doe\njane.doe@x.com\nPython developer"
@@ -108,9 +107,7 @@ def test_blind_detail_evidence_uses_redacted_text(client, db, make_session):
         session_id=sid,
         filename="a.pdf",
         original_text="Jane Doe\nJane Doe led the migration of 40 services",
-        category_scores_json=json.dumps(
-            {"x": {"score": 80, "evidence": ["[NAME] led the migration of 40 services"]}}
-        ),
+        category_scores={"x": {"score": 80, "evidence": ["[NAME] led the migration of 40 services"]}},
     )
     db.add(c)
     db.commit()

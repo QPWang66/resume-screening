@@ -1,7 +1,6 @@
-import json
 from datetime import UTC, datetime
 
-from app.models.candidate import Candidate
+from app.db.tables import Candidate
 
 
 def _cand(sid, name, score, decision=None, qualified=True, **kw):
@@ -33,8 +32,8 @@ def test_report_lists_shortlisted_only(client, db, make_session):
                 "alice.pdf",
                 90,
                 "shortlist",
-                highlights_json=json.dumps(["h1", "h2", "h3", "h4"]),
-                concerns_json=json.dumps(["c1", "c2", "c3", "c4"]),
+                highlights=["h1", "h2", "h3", "h4"],
+                concerns=["c1", "c2", "c3", "c4"],
                 notes="strong",
                 scored_model="anthropic:m1",
                 scored_criteria_version=2,
