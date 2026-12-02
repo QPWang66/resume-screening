@@ -88,6 +88,14 @@ class LLMRegistry:
         """Tests only: answer every call with `p` (None removes the override)."""
         self._override = p
 
+    async def list_models(self) -> list[str]:
+        """The active provider's models; none when no provider is configured."""
+        try:
+            provider = self.provider
+        except LLMUnavailable:
+            return []
+        return await provider.list_models()
+
     async def health(self) -> HealthStatus:
         try:
             provider = self.provider

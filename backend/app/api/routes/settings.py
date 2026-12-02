@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends
 
 from app.api.deps import get_llm
 from app.api.schemas import LLMPublicConfig
-from app.domain.errors import LLMUnavailable
 from app.llm.config import LLMConfig
 from app.llm.provider import HealthStatus
 from app.llm.registry import LLMRegistry
@@ -36,10 +35,7 @@ async def list_llm_models(
     """List models for the given provider (defaults to the active one), without saving anything.
     A stored key goes only to the base URL it was saved with."""
     if not provider:
-        try:
-            return await llm.provider.list_models()
-        except LLMUnavailable:
-            return []
+        return await llm.list_models()
     probe = llm.probe(provider, base_url)
     return await probe.list_models() if probe else []
 
