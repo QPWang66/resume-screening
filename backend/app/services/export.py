@@ -18,6 +18,16 @@ HEADER = [
 ]
 
 
+# A cell starting with one of these is run as a formula by Excel and other spreadsheets (OWASP
+# "CSV injection"). Filenames come from applicants and summaries from a model reading their text.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: str) -> str:
+    """Text from outside the app, made inert: a leading apostrophe makes the cell plain text."""
+    return f"'{value}" if value.startswith(_FORMULA_START) else value
+
+
 def _status(c: Candidate) -> str:
     if c.extraction_warning and not c.original_text:
         return "Skipped"
@@ -39,14 +49,14 @@ def results_csv(candidates: list[Candidate]) -> str:
         writer.writerow(
             [
                 rank if status != "Skipped" else "-",
-                c.filename,
+                _cell(c.filename),
                 c.final_score if c.final_score is not None else "-",
                 status,
                 (c.decision or "").capitalize(),
-                c.notes or "",
-                c.one_liner or "",
-                c.rejection_reason or "",
-                f"{c.scored_model} · criteria v{c.scored_criteria_version}" if c.scored_model else "",
+                _cell(c.notes or ""),
+                _cell(c.one_liner or ""),
+                _cell(c.rejection_reason or ""),
+                _cell(f"{c.scored_model} · criteria v{c.scored_criteria_version}" if c.scored_model else ""),
             ]
         )
         if status != "Skipped":
