@@ -52,7 +52,7 @@ def test_legacy_schema_gets_new_columns(client, monkeypatch):
     fresh.dispose()
 
 
-def test_flow(client, db, make_session, make_docx):
+def test_flow(client, db, settings, make_session, make_docx):
     sid = make_session(db, job_description="\n  Senior Data Analyst\nWe need SQL.", keep_count=5)
 
     docx_bytes = make_docx(
@@ -102,7 +102,7 @@ def test_flow(client, db, make_session, make_docx):
 
     assert client.delete(f"/api/screening/{sid}").status_code == 200
     assert all(s["id"] != sid for s in client.get("/api/screening/sessions").json())
-    assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
+    assert not os.path.exists(os.path.join(settings.UPLOAD_DIR, sid))
 
 
 def test_delete_removes_every_child_row(client, db, make_session):

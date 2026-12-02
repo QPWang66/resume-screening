@@ -1,4 +1,5 @@
-"""Shared pytest fixtures. Env vars are set before `app` is imported."""
+"""Shared pytest fixtures. The app under test is built from fixed settings: never the developer's
+`.env` or shell environment, so a local key or tuning can't reach a test."""
 
 import asyncio
 import io
@@ -8,24 +9,34 @@ import sys
 import tempfile
 from collections.abc import Callable
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import docx
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session
+
+from app.core.config import Settings
+from app.db.tables import Job, ScreeningSession
+from app.domain.enums import JobStatus
+from app.domain.usage import TokenUsage
+from app.llm.provider import HealthStatus
+from app.llm.registry import LLMRegistry
+from app.main import create_app
+from app.repositories.jobs import JobRepository
+from app.services.scoring import ScoringRunner
+
+# Settings read from the environment too: clear every variable they know, so a test that builds
+# its own Settings(_env_file=None, ...) gets the defaults, the test paths below and what it passes
+for _name in Settings.model_fields:
+    os.environ.pop(_name, None)
+    os.environ.pop(_name.lower(), None)
+
+# Code that builds its own Settings() (the seed script's main) must still find the test database
 _tmp = tempfile.mkdtemp(prefix="resume-screener-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'test.db')}"
 os.environ["UPLOAD_DIR"] = os.path.join(_tmp, "uploads")
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import docx  # noqa: E402
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlmodel import Session  # noqa: E402
-
-from app.db.tables import Job, ScreeningSession  # noqa: E402
-from app.domain.enums import JobStatus  # noqa: E402
-from app.domain.usage import TokenUsage  # noqa: E402
-from app.llm.provider import HealthStatus  # noqa: E402
-from app.llm.registry import LLMRegistry  # noqa: E402
-from app.main import app  # noqa: E402
-from app.repositories.jobs import JobRepository  # noqa: E402
-from app.services.scoring import ScoringRunner  # noqa: E402
+app = create_app(Settings(_env_file=None))
 
 
 @pytest.fixture(scope="session")
