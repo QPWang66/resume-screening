@@ -13,6 +13,7 @@ import ModelStatus from './components/ModelStatus';
 import SettingsModal from './components/SettingsModal';
 import RecentSessions from './components/RecentSessions';
 import { API_BASE } from './config';
+import { errorDetail } from './api';
 
 const API_Base = API_BASE;
 
@@ -52,8 +53,7 @@ function App() {
       });
 
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.detail || `Server error: ${res.status}`);
+        throw new Error(await errorDetail(res, `Server error: ${res.status}`));
       }
 
       const session = await res.json();
@@ -108,8 +108,8 @@ function App() {
       method: 'POST',
       body: formData
     });
+    if (!res.ok) throw new Error(await errorDetail(res, `Upload failed: ${res.status}`));
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.detail || `Upload failed: ${res.status}`);
     if (body.failed_files?.length) {
       alert(`${body.failed_files.length} file(s) were not added:\n` +
         body.failed_files.map(f => `• ${f.filename}: ${f.error}`).join('\n'));
@@ -126,10 +126,10 @@ function App() {
       setSessionData(s);
       setCriteria({ human_readable: s.criteria_human_readable, structured: s.criteria_json });
       setSelectedCandidate(null);
-      if (['completed', 'criteria_updated', 'processing', 'failed'].includes(s.status)) {
+      if (['completed', 'criteria_updated', 'queued', 'processing', 'failed'].includes(s.status)) {
         const r = await fetch(`${API_Base}/screening/${sid}/results`);
         setResults(await r.json());
-        setStep(s.status === 'processing' ? 'processing' : 'results');
+        setStep(['queued', 'processing'].includes(s.status) ? 'processing' : 'results');
       } else {
         setResults(null);
         setStep('criteria');
@@ -174,6 +174,10 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ feedback })
       });
+      if (!res.ok) {
+        alert(await errorDetail(res, "Failed to refine criteria"));
+        return;
+      }
       const newCriteria = await res.json();
       setCriteria({
         human_readable: newCriteria.criteria_human_readable,
@@ -191,9 +195,13 @@ function App() {
   const handleConfirmCriteria = async () => {
     // Start processing
     try {
-      await fetch(`${API_Base}/screening/${sessionId}/process`, { method: 'POST' });
+      const res = await fetch(`${API_Base}/screening/${sessionId}/process`, { method: 'POST' });
+      if (!res.ok) {
+        alert(await errorDetail(res, "Failed to start processing"));
+        return;
+      }
       setStep('processing');
-    } catch (e) {
+    } catch {
       alert("Failed to start processing");
     }
   };
