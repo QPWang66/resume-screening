@@ -7,6 +7,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Up
 from sqlmodel import Session, func, select
 
 from app.api.deps import get_llm
+from app.api.errors import http_errors
+from app.api.schemas import (
+    CriteriaRefinementRequest,
+    CriteriaRefinementResponse,
+    SessionCreate,
+    SessionResponse,
+)
 from app.config import settings
 from app.db.engine import get_session
 from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
@@ -17,15 +24,9 @@ from app.domain.redact import redact_pii
 from app.domain.titles import session_title
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
-from app.schemas.common import (
-    CandidateDetailResponse,
-    CandidateReviewUpdate,
-    CriteriaRefinementRequest,
-    CriteriaRefinementResponse,
-    SessionCreate,
-    SessionResponse,
-)
+from app.schemas.common import CandidateDetailResponse, CandidateReviewUpdate
 from app.services.batch_processor import clear_scoring_failed, process_session_background
+from app.services.criteria import CriteriaService
 from app.services.pdf_extractor import extract_text_from_docx, extract_text_from_pdf
 
 router = APIRouter(prefix="/screening", tags=["screening"])
@@ -94,46 +95,19 @@ async def delete_screening_session(session_id: str, db: Session = Depends(get_se
 
 @router.post("/start", response_model=SessionResponse)
 async def start_screening(
-    request: SessionCreate, session: Session = Depends(get_session), llm: LLMRegistry = Depends(get_llm)
+    request: SessionCreate, db: Session = Depends(get_session), llm: LLMRegistry = Depends(get_llm)
 ):
-    # Create session
-    db_session = ScreeningSession(
-        title=request.title,
-        job_description=request.job_description,
-        keep_count=request.keep_count,
-        hr_notes=request.hr_notes,
-        blind_mode=request.blind_mode,
-    )
-
-    # Generate initial criteria
-    try:
-        # CriteriaDraft requires human_readable: a reply without it is retried once, then rejected
-        draft, usage = await tasks.draft_criteria(
-            llm.provider, request.job_description, request.hr_notes or ""
-        )
-        db_session.criteria_human_readable = draft.human_readable
-        db_session.criteria = draft.structured or {}
-        db_session.status = SessionStatus.DRAFT
-        # Track token usage
-        db_session.total_input_tokens = usage.input_tokens
-        db_session.total_output_tokens = usage.output_tokens
-    except Exception as e:
-        logger.exception("Failed to generate criteria")
-        raise HTTPException(status_code=500, detail=f"Criteria generation failed: {e!s}") from e
-
-    session.add(db_session)
-    session.commit()
-    session.refresh(db_session)
-
+    with http_errors(llm_status=500, llm_detail="Criteria generation failed: {}"):
+        s = await CriteriaService(db, llm).start(request)
     return SessionResponse(
-        id=str(db_session.id),
-        status=db_session.status,
-        created_at=db_session.created_at,
-        criteria_human_readable=db_session.criteria_human_readable,
-        criteria_json=db_session.criteria,
-        total_resumes=db_session.total_resumes,
-        processed_count=db_session.processed_count,
-        qualified_count=db_session.qualified_count,
+        id=s.id,
+        status=s.status,
+        created_at=s.created_at,
+        criteria_human_readable=s.criteria_human_readable,
+        criteria_json=s.criteria,
+        total_resumes=s.total_resumes,
+        processed_count=s.processed_count,
+        qualified_count=s.qualified_count,
     )
 
 
@@ -277,60 +251,15 @@ async def refine_session_criteria(
     db: Session = Depends(get_session),
     llm: LLMRegistry = Depends(get_llm),
 ):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    current_json = session.criteria or {}
-
-    # Fetch conversation history
-    history_records = db.exec(
-        select(CriteriaConversation)
-        .where(CriteriaConversation.session_id == session_id)
-        .order_by(CriteriaConversation.created_at.asc())
-    ).all()
-
-    history = [(h.role, h.message) for h in history_records]
-
-    # Generate refinement
-    try:
-        new_criteria, usage = await tasks.refine_criteria(
-            llm.provider,
-            current_human=session.criteria_human_readable,
-            current_json=current_json,
-            request=request.feedback or request.paste_criteria,
-            history=history,
-        )
-
-        # update session
-        session.criteria_human_readable = new_criteria.human_readable
-        session.criteria = new_criteria.structured
-        session.criteria_version += 1
-        # Accumulate token usage
-        session.total_input_tokens = (session.total_input_tokens or 0) + usage.input_tokens
-        session.total_output_tokens = (session.total_output_tokens or 0) + usage.output_tokens
-
-        # If criteria changed after processing, mark as needing re-process
-        if session.status == SessionStatus.COMPLETED:
-            session.status = SessionStatus.CRITERIA_UPDATED
-
-        # Log conversation
-        conv = CriteriaConversation(
-            session_id=session_id, role="user", message=request.feedback or "Paste criteria"
-        )
-        db.add(conv)
-        db.add(session)
-        db.commit()
-
-        return {
-            "criteria_human_readable": session.criteria_human_readable,
-            "criteria_json": new_criteria.structured,
-            "changes_made": new_criteria.changes_made,
-            "needs_reprocess": session.status == SessionStatus.CRITERIA_UPDATED,
-        }
-    except Exception as e:
-        logger.exception("Criteria refinement failed")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    feedback = request.feedback or request.paste_criteria or ""
+    with http_errors(llm_status=500):
+        s, changes = await CriteriaService(db, llm).refine(session_id, feedback, pasted=not request.feedback)
+    return CriteriaRefinementResponse(
+        criteria_human_readable=s.criteria_human_readable or "",
+        criteria_json=s.criteria or {},
+        changes_made=changes,
+        needs_reprocess=s.status == SessionStatus.CRITERIA_UPDATED,
+    )
 
 
 @router.post("/{session_id}/process")
