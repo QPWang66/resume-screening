@@ -1,5 +1,4 @@
-import React from 'react';
-import { Check, X, FileText, ChevronRight, Star, AlertTriangle, ExternalLink, Copy, History } from 'lucide-react';
+import { Check, X, FileText, Star, AlertTriangle, ExternalLink, Copy, History } from 'lucide-react';
 import { API_BASE } from '../../config';
 import DecisionButtons from './DecisionButtons';
 import { stripExt } from '../../format';

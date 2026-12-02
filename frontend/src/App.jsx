@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import UploadZone from './components/upload/UploadZone';
 import CriteriaChat from './components/criteria/CriteriaChat';
 import ProgressTracker from './components/processing/ProgressTracker';
@@ -13,16 +13,15 @@ import ModelStatus from './components/ModelStatus';
 import SettingsModal from './components/SettingsModal';
 import RecentSessions from './components/RecentSessions';
 import { API_BASE } from './config';
+import { errorDetail } from './api';
 
 const API_Base = API_BASE;
 
 function App() {
   const [step, setStep] = useState('upload'); // upload, criteria, processing, results
   const [sessionId, setSessionId] = useState(null);
-  const [sessionData, setSessionData] = useState(null);
   const [criteria, setCriteria] = useState(null);
   const [results, setResults] = useState(null);
-  const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -52,8 +51,7 @@ function App() {
       });
 
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.detail || `Server error: ${res.status}`);
+        throw new Error(await errorDetail(res, `Server error: ${res.status}`));
       }
 
       const session = await res.json();
@@ -65,7 +63,6 @@ function App() {
       }
 
       setSessionId(session.id);
-      setSessionData(session);
       setCriteria({
         human_readable: session.criteria_human_readable,
         structured: session.criteria_json
@@ -108,8 +105,8 @@ function App() {
       method: 'POST',
       body: formData
     });
+    if (!res.ok) throw new Error(await errorDetail(res, `Upload failed: ${res.status}`));
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.detail || `Upload failed: ${res.status}`);
     if (body.failed_files?.length) {
       alert(`${body.failed_files.length} file(s) were not added:\n` +
         body.failed_files.map(f => `• ${f.filename}: ${f.error}`).join('\n'));
@@ -123,13 +120,12 @@ function App() {
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const s = await res.json();
       setSessionId(s.id);
-      setSessionData(s);
       setCriteria({ human_readable: s.criteria_human_readable, structured: s.criteria_json });
       setSelectedCandidate(null);
-      if (['completed', 'criteria_updated', 'processing', 'failed'].includes(s.status)) {
+      if (['completed', 'criteria_updated', 'queued', 'processing', 'failed'].includes(s.status)) {
         const r = await fetch(`${API_Base}/screening/${sid}/results`);
         setResults(await r.json());
-        setStep(s.status === 'processing' ? 'processing' : 'results');
+        setStep(['queued', 'processing'].includes(s.status) ? 'processing' : 'results');
       } else {
         setResults(null);
         setStep('criteria');
@@ -142,7 +138,6 @@ function App() {
   const startNew = () => {
     setStep('upload');
     setSessionId(null);
-    setSessionData(null);
     setCriteria(null);
     setResults(null);
     setSelectedCandidate(null);
@@ -174,11 +169,15 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ feedback })
       });
+      if (!res.ok) {
+        alert(await errorDetail(res, "Failed to refine criteria"));
+        return;
+      }
       const newCriteria = await res.json();
       setCriteria({
         human_readable: newCriteria.criteria_human_readable,
         structured: newCriteria.criteria_json,
-        changes: newCriteria.changes_made
+        changes_made: newCriteria.changes_made
       });
     } catch (e) {
       console.error(e);
@@ -191,9 +190,13 @@ function App() {
   const handleConfirmCriteria = async () => {
     // Start processing
     try {
-      await fetch(`${API_Base}/screening/${sessionId}/process`, { method: 'POST' });
+      const res = await fetch(`${API_Base}/screening/${sessionId}/process`, { method: 'POST' });
+      if (!res.ok) {
+        alert(await errorDetail(res, "Failed to start processing"));
+        return;
+      }
       setStep('processing');
-    } catch (e) {
+    } catch {
       alert("Failed to start processing");
     }
   };
@@ -203,13 +206,20 @@ function App() {
     let interval;
     if (step === 'processing') {
       interval = setInterval(async () => {
-        const res = await fetch(`${API_Base}/screening/${sessionId}/results`);
-        const data = await res.json();
-        setResults(data); // data has session and candidates
-        setSessionData(data.session);
+        // While the server restarts (and resumes the run) a request can fail or return an
+        // error: skip that tick and keep the last progress on screen
+        try {
+          const res = await fetch(`${API_Base}/screening/${sessionId}/results`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!data?.session) return;
+          setResults(data); // data has session and candidates
 
-        if (['completed', 'failed'].includes(data.session.status)) {
-          clearInterval(interval);
+          if (['completed', 'failed'].includes(data.session.status)) {
+            clearInterval(interval);
+          }
+        } catch {
+          // Server unreachable for a moment: try again on the next tick
         }
       }, 1000);
     }
@@ -225,7 +235,6 @@ function App() {
     const res = await fetch(`${API_Base}/screening/${sessionId}/candidate/${cid}`);
     const detail = await res.json();
     setSelectedCandidate(detail);
-    setSelectedCandidateId(cid);
   };
 
   const handleExport = () => {

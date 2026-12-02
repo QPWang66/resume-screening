@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { Upload, X, FileText, ArrowRight, Sparkles, Briefcase, StickyNote } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Upload, X, FileText, ArrowRight, Sparkles, Briefcase } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function UploadZone({ onStart }) {

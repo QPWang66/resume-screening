@@ -550,6 +550,10 @@ Experience Distribution          Skill Coverage
 
 ## 10. Revised Codebase Structure
 
+> The layout planned when this PRD was written. The code has since been restructured; the
+> current layout is in the [README](../README.md#-project-layout) and
+> [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 ```
 resume-screener/
 ├── backend/

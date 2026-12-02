@@ -1,7 +1,6 @@
 from sqlmodel import select
 
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
 
 LONG = "Engineer with ten years of professional experience building backend services"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -46,16 +45,31 @@ def test_import_past_unknown_session(client):
 
 
 def test_import_past_drops_scoring_failure_warning(client, db, make_session):
-    from app.services.batch_processor import SCORING_FAILED_WARNING
+    from app.domain.warnings import SCORING_FAILED_WARNING
+
     for old in db.exec(select(Candidate)).all():
         db.delete(old)
     db.commit()
     src, dst = make_session(db), make_session(db)
-    db.add(Candidate(session_id=src, filename="a.pdf", original_text=LONG,
-                     extraction_warning=f"OCR used {SCORING_FAILED_WARNING}"))
+    db.add(
+        Candidate(
+            session_id=src,
+            filename="a.pdf",
+            original_text=LONG,
+            extraction_warning=f"OCR used {SCORING_FAILED_WARNING}",
+        )
+    )
     db.commit()
 
     assert client.post(f"/api/screening/{dst}/import-past").json()["imported"] == 1
     db.expire_all()
     new = db.exec(select(Candidate).where(Candidate.session_id == dst)).one()
     assert new.extraction_warning == "OCR used"
+
+
+def test_adding_resumes_while_screening_runs_is_409(client, db, make_session, make_docx):
+    sid = make_session(db, status="processing")
+    r = client.post(f"/api/screening/{sid}/upload", files=[("files", ("a.docx", make_docx(LONG), DOCX))])
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Cannot add resumes while screening is running"
+    assert client.post(f"/api/screening/{sid}/import-past").status_code == 409

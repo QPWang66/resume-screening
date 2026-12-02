@@ -1,11 +1,11 @@
 """One-page printable shortlist report. Pure rendering: no DB access."""
-import json
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from html import escape
 
-from app.api.screening import _session_title
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
+from app.domain.enums import Decision
+from app.domain.titles import session_title
 
 _STYLE = """
 body{font-family:Georgia,'Times New Roman',serif;color:#111;max-width:780px;margin:24px auto;padding:0 16px;line-height:1.4}
@@ -34,11 +34,7 @@ def _name(filename: str) -> str:
     return filename
 
 
-def _top3(raw: str | None) -> list[str]:
-    try:
-        items = json.loads(raw) if raw else []
-    except ValueError:
-        return []
+def _top3(items: list[str] | None) -> list[str]:
     return [str(i) for i in items[:3]] if isinstance(items, list) else []
 
 
@@ -51,10 +47,12 @@ def _list(title: str, items: list[str]) -> str:
 
 def _entry(c: Candidate) -> str:
     score = f"{c.final_score:g}" if c.final_score is not None else "-"
-    parts = [f'<section class="cand"><h2><span>{escape(_name(c.filename))}</span><span>{escape(score)}</span></h2>']
+    parts = [
+        f'<section class="cand"><h2><span>{escape(_name(c.filename))}</span><span>{escape(score)}</span></h2>'
+    ]
     if c.one_liner:
         parts.append(f'<p class="liner">{escape(c.one_liner)}</p>')
-    cols = _list("Highlights", _top3(c.highlights_json)) + _list("Concerns", _top3(c.concerns_json))
+    cols = _list("Highlights", _top3(c.highlights)) + _list("Concerns", _top3(c.concerns))
     if cols:
         parts.append(f'<div class="cols">{cols}</div>')
     if c.notes:
@@ -74,19 +72,23 @@ def _audit_line(candidates: list[Candidate]) -> str:
 
 
 def render_shortlist_html(session: ScreeningSession, candidates: list[Candidate]) -> str:
-    title = escape(_session_title(session))
+    title = escape(session_title(session.title, session.job_description))
     ranked = sorted(candidates, key=lambda c: (c.final_score is None, -(c.final_score or 0)))
-    shortlisted = [c for c in ranked if c.decision == "shortlist"]
+    shortlisted = [c for c in ranked if c.decision == Decision.SHORTLIST]
     banner = ""
     if shortlisted:
         shown = shortlisted
     else:
-        shown = [c for c in ranked if c.passed_dealbreakers and c.final_score is not None][: session.keep_count]
+        shown = [c for c in ranked if c.passed_dealbreakers and c.final_score is not None][
+            : session.keep_count
+        ]
         if shown:
-            banner = (f'<p class="banner">No one is shortlisted yet, so this shows the top {len(shown)} '
-                      f'qualified candidates by score.</p>')
+            banner = (
+                f'<p class="banner">No one is shortlisted yet, so this shows the top {len(shown)} '
+                f"qualified candidates by score.</p>"
+            )
     body = "".join(_entry(c) for c in shown) or '<p class="meta">No candidates to show yet.</p>'
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     counts = f"{session.total_resumes} resumes · {session.qualified_count} qualified · {len(shortlisted)} shortlisted"
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'

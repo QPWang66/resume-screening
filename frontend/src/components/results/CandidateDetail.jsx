@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Check, ArrowLeft, Download, Award, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import { X, Check, ArrowLeft, Award, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import DecisionButtons from './DecisionButtons';
 import { stripExt } from '../../format';

@@ -1,19 +1,19 @@
-import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from app.models.candidate import Candidate
-from app.models.session import ScreeningSession
+from app.db.tables import Candidate, ScreeningSession
 
 QS = [{"question": f"Question {i}?", "why": f"reason {i}"} for i in range(1, 6)]
 
 
 def _seed(db, make_session, scored=True):
-    sid = make_session(db, criteria_json=json.dumps({"must_have": ["python"]}))
+    sid = make_session(db, criteria={"must_have": ["python"]})
     c = Candidate(
-        session_id=sid, filename="a.docx", original_text="Built APIs in Python.",
-        concerns_json=json.dumps(["no cloud experience"]),
-        category_scores_json=json.dumps({"skills": {"score": 80, "evidence": "Led a team of 40 engineers"}}),
-        processed_at=datetime.now(timezone.utc) if scored else None,
+        session_id=sid,
+        filename="a.docx",
+        original_text="Built APIs in Python.",
+        concerns=["no cloud experience"],
+        category_scores={"skills": {"score": 80, "evidence": "Led a team of 40 engineers"}},
+        processed_at=datetime.now(UTC) if scored else None,
     )
     db.add(c)
     db.commit()
@@ -26,7 +26,7 @@ def _url(sid, cid):
 
 def test_generates_stores_and_returns(client, db, make_session, fake_llm):
     sid, cid = _seed(db, make_session)
-    fake = fake_llm([{"questions": QS + [{"question": "6th?", "why": ""}]}])
+    fake = fake_llm([{"questions": [*QS, {"question": "6th?", "why": ""}]}])
     r = client.post(_url(sid, cid))
     assert r.status_code == 200
     assert r.json()["questions"] == QS
@@ -63,3 +63,39 @@ def test_unusable_reply_502_stores_nothing(client, db, make_session, fake_llm):
     assert r.status_code == 502
     assert r.json()["detail"] == "The AI did not return usable questions. Try again."
     assert client.get(f"/api/screening/{sid}/candidate/{cid}").json()["interview_questions"] is None
+
+
+def test_llm_failure_is_logged_by_type_without_a_traceback(client, db, make_session, fake_llm, caplog):
+    from app.domain.errors import LLMUnavailable
+
+    sid, cid = _seed(db, make_session)
+
+    def down(system, user):
+        raise LLMUnavailable("down")
+
+    fake_llm(down)
+    with caplog.at_level("ERROR"):
+        assert client.post(_url(sid, cid)).status_code == 502
+    [record] = [r for r in caplog.records if r.name == "app.services.interview"]
+    assert record.getMessage() == "Interview question generation failed: LLMUnavailable"
+    assert record.exc_info is None
+
+
+def test_tokens_added_during_the_call_are_kept(client, db, engine, make_session, fake_llm):
+    from sqlmodel import Session
+
+    sid, cid = _seed(db, make_session)
+
+    def scoring_adds_tokens_meanwhile(system, user):
+        with Session(engine) as other:
+            s = other.get(ScreeningSession, sid)
+            s.total_input_tokens, s.total_output_tokens = 1000, 500
+            other.add(s)
+            other.commit()
+        return {"questions": QS}
+
+    fake_llm(scoring_adds_tokens_meanwhile)
+    assert client.post(_url(sid, cid)).status_code == 200
+    db.expire_all()
+    s = db.get(ScreeningSession, sid)
+    assert (s.total_input_tokens, s.total_output_tokens) == (1010, 505)

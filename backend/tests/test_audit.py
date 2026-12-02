@@ -1,38 +1,42 @@
-import asyncio
+from sqlmodel import Session, select
 
-from sqlmodel import Session
+from app.db.tables import Candidate
+from app.domain.models import ScoreResult
+from app.domain.usage import TokenUsage
+from app.services import scoring
 
-from app.config import settings
-from app.database import engine
-from app.models.candidate import Candidate
-from app.services import batch_processor
-from app.services.llm.client import llm_client
+USAGE = TokenUsage(10, 5)
+RESULT = ScoreResult.model_validate(
+    {
+        "passed_dealbreakers": True,
+        "rejection_reason": None,
+        "final_score": 80,
+        "one_liner": "ok",
+        "category_scores": {},
+        "strengths": [],
+        "concerns": [],
+        "highlights": [],
+    }
+)
 
-USAGE = {"input_tokens": 10, "output_tokens": 5,
-         "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-RESULT = {"passed_dealbreakers": True, "rejection_reason": None, "final_score": 80,
-          "one_liner": "ok", "category_scores": {}, "strengths": [], "concerns": [],
-          "highlights": []}
 
+def _scored_session(db, make_session, monkeypatch, score_session, fake_llm):
+    async def fake(provider, text, criteria):
+        return RESULT, USAGE
 
-def _scored_session(db, make_session, monkeypatch):
-    async def fake(text, criteria):
-        return dict(RESULT), dict(USAGE)
-
-    monkeypatch.setattr(batch_processor, "score_resume", fake)
-    monkeypatch.setattr(llm_client, "provider", "anthropic")
-    monkeypatch.setattr(llm_client, "model", "test-model")
+    monkeypatch.setattr(scoring, "score_resume", fake)
+    fake_llm(lambda s, u: {"summary": ""}, name="anthropic", model="test-model")
     sid = make_session(db, status="processing", criteria_version=3)
     db.add(Candidate(session_id=sid, filename="a.docx", original_text="resume-a"))
     db.commit()
-    asyncio.run(batch_processor._process_session_async(sid))
+    score_session(sid)
     return sid
 
 
-def test_stamp_saved_and_exported(client, db, make_session, monkeypatch):
-    sid = _scored_session(db, make_session, monkeypatch)
+def test_stamp_saved_and_exported(client, engine, score_session, fake_llm, db, make_session, monkeypatch):
+    sid = _scored_session(db, make_session, monkeypatch, score_session, fake_llm)
     with Session(engine) as s:
-        c = s.query(Candidate).filter(Candidate.session_id == sid).one()
+        c = s.exec(select(Candidate).where(Candidate.session_id == sid)).one()
         assert c.scored_model == "anthropic:test-model"
         assert c.scored_criteria_version == 3
         cid = c.id
@@ -45,14 +49,14 @@ def test_stamp_saved_and_exported(client, db, make_session, monkeypatch):
     assert detail["scored_criteria_version"] == 3
 
 
-def test_pricing_null_when_unset(client, db, make_session, monkeypatch):
+def test_pricing_null_when_unset(client, settings, db, make_session, monkeypatch):
     monkeypatch.setattr(settings, "LLM_PRICE_INPUT_PER_MTOK", None)
     monkeypatch.setattr(settings, "LLM_PRICE_OUTPUT_PER_MTOK", 15.0)
     sid = make_session(db)
     assert client.get(f"/api/screening/{sid}/results").json()["session"]["pricing"] is None
 
 
-def test_pricing_from_settings(client, db, make_session, monkeypatch):
+def test_pricing_from_settings(client, settings, db, make_session, monkeypatch):
     monkeypatch.setattr(settings, "LLM_PRICE_INPUT_PER_MTOK", 3.0)
     monkeypatch.setattr(settings, "LLM_PRICE_OUTPUT_PER_MTOK", 15.0)
     monkeypatch.setattr(settings, "LLM_PRICE_CACHE_WRITE_PER_MTOK", None)

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { History, Trash2, ChevronRight } from 'lucide-react';
 import { API_BASE } from '../config';
+import { errorDetail } from '../api';
 
 const STATUS_LABEL = {
     draft: 'Criteria draft',
-    criteria_locked: 'Ready to score',
+    queued: 'Queued',
     processing: 'Scoring…',
     completed: 'Done',
     criteria_updated: 'Criteria changed',
@@ -26,6 +27,7 @@ export default function RecentSessions({ onOpen }) {
         if (!window.confirm(`Delete "${s.title}" and its ${s.total_resumes} uploaded resumes? This can't be undone.`)) return;
         const res = await fetch(`${API_BASE}/screening/${s.id}`, { method: 'DELETE' });
         if (res.ok) setSessions(prev => prev.filter(x => x.id !== s.id));
+        else alert(await errorDetail(res, "Could not delete that screening."));
     };
 
     if (!sessions || sessions.length === 0) return null;

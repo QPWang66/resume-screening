@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Settings } from 'lucide-react';
 import { API_ROOT } from '../config';
 
@@ -7,21 +7,11 @@ const API_Base = API_ROOT;
 export default function ModelStatus({ onOpenSettings }) {
     const [status, setStatus] = useState(null); // { status: "online"|"offline", provider, model }
 
-    const checkStatus = async () => {
-        try {
-            const res = await fetch(`${API_Base}/status/llm`);
-            if (res.ok) {
-                const data = await res.json();
-                setStatus(data);
-            } else {
-                setStatus({ status: 'offline' });
-            }
-        } catch (e) {
-            setStatus({ status: 'offline' });
-        }
-    };
-
     useEffect(() => {
+        const checkStatus = () => fetch(`${API_Base}/status/llm`)
+            .then(res => (res.ok ? res.json() : { status: 'offline' }))
+            .catch(() => ({ status: 'offline' }))
+            .then(setStatus);
         checkStatus();
         const interval = setInterval(checkStatus, 10000); // Check every 10s
         window.addEventListener('llm-config-changed', checkStatus); // refresh right after Save

@@ -2,13 +2,17 @@
 
 Run from backend/:  python -m pytest tests -q
 """
+
 import os
 import sqlite3
 import tempfile
 
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import select
 
-from app.models import Candidate, ScreeningSession
+from app.db.engine import make_engine
+from app.db.migrate import upgrade_database
+from app.db.tables import Candidate, CriteriaConversation, Job
+from app.domain.enums import JobStatus
 
 
 def test_legacy_schema_gets_new_columns(client, monkeypatch):
@@ -32,24 +36,23 @@ def test_legacy_schema_gets_new_columns(client, monkeypatch):
     con.commit()
     con.close()
 
-    import app.database as database
-    fresh = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
-    monkeypatch.setattr(database, "engine", fresh)
-    database.create_db_and_tables()  # same startup logic, on the legacy DB
+    fresh = make_engine(f"sqlite:///{path}")
+    monkeypatch.setattr(client.app.state, "engine", fresh)
+    upgrade_database(fresh)  # same startup logic, on the legacy DB
 
     cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(candidates)")}
     assert {"decision", "notes", "final_score"} <= cols, cols
     session_cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(screening_sessions)")}
     assert {"blind_mode", "insights_json"} <= session_cols, session_cols
 
-    # The API reads through database.engine, so it now serves the legacy DB
+    # The API reads through app.state.engine, so it now serves the legacy DB
     r = client.get("/api/screening/legacy-1")
     assert r.status_code == 200, r.text
     assert r.json()["blind_mode"] is False
     fresh.dispose()
 
 
-def test_flow(client, db, make_session, make_docx):
+def test_flow(client, db, settings, make_session, make_docx):
     sid = make_session(db, job_description="\n  Senior Data Analyst\nWe need SQL.", keep_count=5)
 
     docx_bytes = make_docx(
@@ -57,11 +60,14 @@ def test_flow(client, db, make_session, make_docx):
         "Five years of SQL, Python and Power BI building dashboards for finance teams.\n"
         "Skills\tTableau"
     )
-    r = client.post(f"/api/screening/{sid}/upload", files=[
-        ("files", ("jane.docx", docx_bytes, "application/octet-stream")),
-        ("files", ("evil.exe", b"MZ", "application/octet-stream")),
-        ("files", ("fake.docx", b"not a zip", "application/octet-stream")),
-    ])
+    r = client.post(
+        f"/api/screening/{sid}/upload",
+        files=[
+            ("files", ("jane.docx", docx_bytes, "application/octet-stream")),
+            ("files", ("evil.exe", b"MZ", "application/octet-stream")),
+            ("files", ("fake.docx", b"not a zip", "application/octet-stream")),
+        ],
+    )
     body = r.json()
     assert body["uploaded_count"] == 1, body
     assert {f["filename"] for f in body["failed_files"]} == {"evil.exe", "fake.docx"}
@@ -79,7 +85,9 @@ def test_flow(client, db, make_session, make_docx):
     assert "Tableau" in cand.original_text and "Power BI" in cand.original_text
     cid = cand.id
 
-    r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"decision": "shortlist", "notes": "Call Monday"})
+    r = client.patch(
+        f"/api/screening/{sid}/candidate/{cid}", json={"decision": "shortlist", "notes": "Call Monday"}
+    )
     assert r.json() == {"id": cid, "decision": "shortlist", "notes": "Call Monday"}
     r = client.patch(f"/api/screening/{sid}/candidate/{cid}", json={"notes": "Called"})  # decision untouched
     assert r.json()["decision"] == "shortlist"
@@ -94,27 +102,42 @@ def test_flow(client, db, make_session, make_docx):
 
     assert client.delete(f"/api/screening/{sid}").status_code == 200
     assert all(s["id"] != sid for s in client.get("/api/screening/sessions").json())
-    assert not os.path.exists(os.path.join(os.environ["UPLOAD_DIR"], sid))
+    assert not os.path.exists(os.path.join(settings.UPLOAD_DIR, sid))
 
 
-def test_titles():
-    from app.api.screening import _session_title
-    T = lambda jd, title=None: _session_title(ScreeningSession(job_description=jd, keep_count=1, title=title))
-    assert T("Job Summary\nWe are seeking a Data Analyst Intern to join our team.") == "Data Analyst Intern"
-    assert T("Job Summary:\nSenior Engineer\nBuild things.") == "Senior Engineer"
-    assert T("anything", title="  QA Lead ") == "QA Lead"
+def test_delete_removes_every_child_row(client, db, make_session):
+    # Foreign keys are enforced, so the session's rows in every child table must go first
+    sid = make_session(db)
+    db.add_all(
+        [
+            Candidate(session_id=sid, filename="a.pdf"),
+            CriteriaConversation(session_id=sid, role="user", message="hi"),
+            Job(session_id=sid, status=JobStatus.DONE),
+        ]
+    )
+    db.commit()
+
+    assert client.delete(f"/api/screening/{sid}").status_code == 200
+
+    db.expire_all()
+    for model in (Candidate, CriteriaConversation, Job):
+        assert db.exec(select(model).where(model.session_id == sid)).all() == []
 
 
-def test_fake_llm_fixture(fake_llm):
+def test_fake_llm_fixture(client, fake_llm):
     import asyncio
-    from app.services.llm.client import llm_client
+    import json
+
+    from app.domain.usage import TokenUsage
+
     fake = fake_llm([{"a": 1}])
-    payload, usage = asyncio.run(llm_client.generate_json(system="s", user="u"))
-    assert payload == {"a": 1} and usage["input_tokens"] == 10
-    assert fake.calls == [{"system": "s", "user": "u"}]
+    assert client.app.state.llm.provider is fake
+    text, usage = asyncio.run(fake.complete_json("s", "u"))
+    assert json.loads(text) == {"a": 1} and usage == TokenUsage(10, 5)
+    assert fake.calls == [{"system": "s", "user": "u", "cache_system": False}]
     try:
-        asyncio.run(llm_client.generate_json(system="s", user="u"))
-        assert False, "expected exhaustion"
+        asyncio.run(fake.complete_json("s", "u"))
+        raise AssertionError("expected exhaustion")
     except AssertionError as e:
         assert "exhausted" in str(e)
 
@@ -123,20 +146,50 @@ def test_api_name(client):
     assert client.app.title == "Resume Screener"
 
 
+def _fresh_registry(tmp_path, **settings):
+    from app.core.config import Settings
+    from app.llm.registry import LLMRegistry
+
+    return LLMRegistry(Settings(_env_file=None, **settings), tmp_path / "llm_settings.json")
+
+
 def test_llm_settings_saved_locally_and_reloaded(client, monkeypatch, tmp_path):
-    from app.services.llm import client as c
-    monkeypatch.setattr(c, "SAVED_CONFIG", tmp_path / "llm_settings.json")
-    monkeypatch.setattr(c.llm_client, "configure", lambda cfg: None)  # leave the shared client alone
-    r = client.post("/api/config/llm", json={"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "sk-ant-test"})
+    from app.llm.config import LLMConfig
+
+    reg = _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None)
+    monkeypatch.setattr(client.app.state, "llm", reg)  # leave the shared registry alone
+    r = client.post(
+        "/api/config/llm",
+        json={"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "sk-ant-test"},
+    )
     assert r.status_code == 200
-    assert "sk-ant-test" not in r.text
-    saved = c.load_saved_config()
+    assert "sk-ant-test" not in r.text and r.json()["api_key"] == "***"
+    saved = LLMConfig.model_validate_json((tmp_path / "llm_settings.json").read_text(encoding="utf-8"))
     assert (saved.provider, saved.model, saved.api_key) == ("anthropic", "claude-sonnet-5-5", "sk-ant-test")
-    c.SAVED_CONFIG.write_text("not json", encoding="utf-8")
-    assert c.load_saved_config() is None  # a broken file falls back to .env defaults
+    assert client.get("/api/config/llm").json() == {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "base_url": None,
+        "api_key": "***",
+    }
 
 
-def test_pasted_api_key_is_trimmed():
-    from app.schemas.config import LLMConfig
-    assert LLMConfig(provider="anthropic", model="m", api_key="  sk-ant-x\n").api_key == "sk-ant-x"
-    assert LLMConfig(provider="anthropic", model="m", api_key="   ").api_key is None
+def test_llm_status_and_models_use_the_registry(client, fake_llm, monkeypatch, tmp_path):
+    fake_llm([], name="anthropic", model="claude-sonnet-5-5")
+    online = {"status": "online", "provider": "anthropic", "model": "claude-sonnet-5-5"}
+    assert client.get("/status/llm").json() == online
+    assert client.get("/api/config/llm/status").json() == online
+    assert client.get("/api/config/llm/models").json() == ["claude-sonnet-5-5"]
+
+    monkeypatch.setattr(client.app.state, "llm", _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None))
+    offline = {"status": "offline", "provider": "anthropic", "error": "Client not initialized"}
+    assert client.get("/status/llm").json() == offline
+    assert client.get("/api/config/llm/models").json() == []
+    assert client.get("/api/config/llm/models", params={"provider": "anthropic"}).json() == []
+
+
+def test_no_provider_fails_criteria_generation_with_a_clear_message(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(client.app.state, "llm", _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None))
+    r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
+    assert r.status_code == 502
+    assert "No AI provider is configured. Add an API key in Settings." in r.json()["detail"]

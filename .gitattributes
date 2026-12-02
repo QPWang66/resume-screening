@@ -1,5 +1,19 @@
+# Normalise text to LF in the repo and the working tree; Windows scripts and the HR guide keep CRLF
+* text=auto eol=lf
 *.bat text eol=crlf
-*.txt text eol=crlf
+HOW?TO?START.txt text eol=crlf
+*.sh text eol=lf
+
+# Binary files: never touch
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.woff binary
+*.woff2 binary
 
 # Left out of the share zip (make-share-zip.bat): developer-only files
 .gitattributes export-ignore
@@ -7,7 +21,6 @@
 make-share-zip.bat export-ignore
 docs export-ignore
 backend/tests export-ignore
-backend/test_llm.py export-ignore
 backend/requirements-dev.txt export-ignore
 backend/Dockerfile export-ignore
 backend/.dockerignore export-ignore
