@@ -65,3 +65,11 @@ def test_import_past_drops_scoring_failure_warning(client, db, make_session):
     db.expire_all()
     new = db.exec(select(Candidate).where(Candidate.session_id == dst)).one()
     assert new.extraction_warning == "OCR used"
+
+
+def test_adding_resumes_while_screening_runs_is_409(client, db, make_session, make_docx):
+    sid = make_session(db, status="processing")
+    r = client.post(f"/api/screening/{sid}/upload", files=[("files", ("a.docx", make_docx(LONG), DOCX))])
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Cannot add resumes while screening is running"
+    assert client.post(f"/api/screening/{sid}/import-past").status_code == 409

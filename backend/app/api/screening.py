@@ -2,6 +2,7 @@ import logging
 import os
 import shutil
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from sqlmodel import Session, func, select
@@ -11,13 +12,14 @@ from app.api.errors import http_errors
 from app.api.schemas import (
     CriteriaRefinementRequest,
     CriteriaRefinementResponse,
+    ImportReport,
     SessionCreate,
     SessionResponse,
+    UploadReport,
 )
 from app.config import settings
 from app.db.engine import get_session
 from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
-from app.domain.dedupe import text_fingerprint
 from app.domain.enums import Decision, SessionStatus
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
@@ -27,7 +29,7 @@ from app.llm.registry import LLMRegistry
 from app.schemas.common import CandidateDetailResponse, CandidateReviewUpdate
 from app.services.batch_processor import clear_scoring_failed, process_session_background
 from app.services.criteria import CriteriaService
-from app.services.pdf_extractor import extract_text_from_docx, extract_text_from_pdf
+from app.services.intake import IncomingFile, IntakeService
 
 router = APIRouter(prefix="/screening", tags=["screening"])
 logger = logging.getLogger(__name__)
@@ -111,137 +113,26 @@ async def start_screening(
     )
 
 
-@router.post("/{session_id}/upload")
+@router.post("/{session_id}/upload", response_model=UploadReport)
 async def upload_resumes(
     session_id: str, files: list[UploadFile] = File(...), db: Session = Depends(get_session)
 ):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    upload_dir = os.path.join(settings.UPLOAD_DIR, str(session.id))
-    os.makedirs(upload_dir, exist_ok=True)
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-
-    uploaded_count = 0
-    failed_files = []
-    warnings = []
-    # fingerprint -> id of the first candidate seen with it (earlier uploads + this request)
-    seen_hashes = {}
-    for h, cid in db.exec(
-        select(Candidate.text_hash, Candidate.id)
-        .where(Candidate.session_id == session_id, Candidate.text_hash.is_not(None))
-        .order_by(Candidate.parsed_at)
-    ).all():
-        seen_hashes.setdefault(h, cid)
-
-    for file in files:
-        # Strip any directory parts so "../../x" can't escape the upload dir
-        filename = os.path.basename(file.filename or "")
-        try:
-            ext = os.path.splitext(filename)[1].lower()
-            if ext not in (".pdf", ".docx"):
-                raise ValueError("Only PDF and Word (.docx) files are accepted")
-            content = file.file.read(max_bytes + 1)
-            if len(content) > max_bytes:
-                raise ValueError(f"File exceeds {settings.MAX_UPLOAD_MB} MB")
-            if ext == ".pdf" and not content.startswith(b"%PDF"):
-                raise ValueError("Not a valid PDF")
-            if ext == ".docx" and not content.startswith(b"PK"):
-                raise ValueError("Not a valid Word document")
-
-            text, warning = (
-                extract_text_from_pdf(content) if ext == ".pdf" else extract_text_from_docx(content)
-            )
-            text_hash = text_fingerprint(text)
-            candidate = Candidate(
-                session_id=session_id,
-                filename=filename,
-                original_text=text,
-                text_hash=text_hash,
-                duplicate_of=seen_hashes.get(text_hash) if text_hash else None,
-                extraction_warning=warning,
-                parsed_at=datetime.now(UTC),
-            )
-            candidate.stored_filename = f"{candidate.id}{ext}"
-            with open(os.path.join(upload_dir, candidate.stored_filename), "wb") as buffer:
-                buffer.write(content)
-            if text_hash:
-                seen_hashes.setdefault(text_hash, candidate.id)
-            if warning:
-                warnings.append({"filename": filename, "warning": warning})
-
-            db.add(candidate)
-            uploaded_count += 1
-        except Exception as e:
-            failed_files.append({"filename": filename or file.filename, "error": str(e)})
-
-    session.total_resumes += uploaded_count
-    db.add(session)
-    db.commit()
-
-    return {"uploaded_count": uploaded_count, "failed_files": failed_files, "warnings": warnings}
+    # Read one byte past the cap so an oversize file is detected without reading all of it
+    incoming = [IncomingFile(f.filename or "", f.file.read(max_bytes + 1)) for f in files]
+    with http_errors():
+        return _intake(db).upload(session_id, incoming)
 
 
-@router.post("/{session_id}/import-past")
+@router.post("/{session_id}/import-past", response_model=ImportReport)
 async def import_past_applicants(session_id: str, db: Session = Depends(get_session)):
     """Copy applicants (text + file) from other sessions into this one, skipping duplicate text."""
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    with http_errors():
+        return _intake(db).import_past(session_id)
 
-    target_dir = os.path.join(settings.UPLOAD_DIR, session_id)
-    seen = set(
-        db.exec(
-            select(Candidate.text_hash).where(
-                Candidate.session_id == session_id, Candidate.text_hash.is_not(None)
-            )
-        ).all()
-    )
-    sources = db.exec(
-        select(Candidate)
-        .where(Candidate.session_id != session_id, Candidate.original_text.is_not(None))
-        .order_by(Candidate.parsed_at)
-    ).all()
 
-    imported = skipped = 0
-    for src in sources:
-        if not (src.original_text or "").strip():
-            continue
-        text_hash = text_fingerprint(src.original_text)  # legacy rows have no stored hash
-        if not text_hash:
-            continue
-        if text_hash in seen:
-            skipped += 1
-            continue
-        seen.add(text_hash)
-
-        new = Candidate(
-            session_id=session_id,
-            filename=src.filename,
-            original_text=src.original_text,
-            extraction_warning=src.extraction_warning,
-            text_hash=text_hash,
-            imported_from_session=src.session_id,
-            parsed_at=datetime.now(UTC),
-        )
-        src_path = os.path.join(settings.UPLOAD_DIR, src.session_id, src.stored_filename or src.filename)
-        if os.path.isfile(src_path):
-            ext = os.path.splitext(src.filename)[1].lower()
-            os.makedirs(target_dir, exist_ok=True)
-            try:
-                shutil.copyfile(src_path, os.path.join(target_dir, f"{new.id}{ext}"))
-                new.stored_filename = f"{new.id}{ext}"
-            except OSError:
-                logger.warning("Could not copy resume file for imported candidate %s", new.id)
-        clear_scoring_failed(new)  # a source's failed score says nothing about this session
-        db.add(new)
-        imported += 1
-
-    session.total_resumes += imported
-    db.add(session)
-    db.commit()
-    return {"imported": imported, "skipped_duplicates": skipped}
+def _intake(db: Session) -> IntakeService:
+    return IntakeService(db, Path(settings.UPLOAD_DIR), settings.MAX_UPLOAD_MB)
 
 
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)

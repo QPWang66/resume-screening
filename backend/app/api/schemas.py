@@ -43,3 +43,25 @@ class CriteriaRefinementResponse(BaseModel):
     criteria_json: dict[str, Any]
     changes_made: str | None = None
     needs_reprocess: bool
+
+
+# --- Resume intake ---
+class FileError(BaseModel):
+    filename: str
+    error: str
+
+
+class FileWarning(BaseModel):
+    filename: str
+    warning: str
+
+
+class UploadReport(BaseModel):
+    uploaded_count: int
+    failed_files: list[FileError]
+    warnings: list[FileWarning]
+
+
+class ImportReport(BaseModel):
+    imported: int
+    skipped_duplicates: int
