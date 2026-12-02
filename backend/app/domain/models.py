@@ -5,10 +5,21 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+def _str_list(value: object, limit: int | None = None) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(v) for v in value if isinstance(v, (str, int, float)) and str(v).strip()][:limit]
+
+
 class CriteriaDraft(BaseModel):
     human_readable: str = Field(min_length=1)
     structured: dict[str, Any] = Field(default_factory=dict)
     changes_made: str | None = None
+
+    @field_validator("structured", mode="before")
+    @classmethod
+    def _null_structured(cls, v: object) -> object:
+        return {} if v is None else v
 
 
 class ScoreResult(BaseModel):
@@ -21,11 +32,24 @@ class ScoreResult(BaseModel):
     concerns: list[str] = Field(default_factory=list)
     highlights: list[str] = Field(default_factory=list)
 
-
-def _str_list(value: object, limit: int) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    return [str(v) for v in value if isinstance(v, (str, int, float)) and str(v).strip()][:limit]
+    @model_validator(mode="before")
+    @classmethod
+    def _lenient(cls, data: object) -> object:
+        """Usable replies the pipeline always stored: float scores, nulls, odd list items.
+        The verdict and the score stay required."""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        score = out.get("final_score")
+        if isinstance(score, (int, float)) and not isinstance(score, bool):
+            out["final_score"] = round(score)  # the 0..100 bound still applies after rounding
+        if out.get("one_liner") is None:
+            out["one_liner"] = ""
+        if out.get("category_scores") is None:
+            out["category_scores"] = {}
+        for key in ("strengths", "concerns", "highlights"):
+            out[key] = _str_list(out.get(key))
+        return out
 
 
 class PoolInsights(BaseModel):
