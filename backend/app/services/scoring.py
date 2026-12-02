@@ -29,8 +29,14 @@ logger = logging.getLogger(__name__)
 Scored = tuple[str, ScoreResult | None, TokenUsage]
 
 
-def _already_scored(c: Candidate, criteria_version: int) -> bool:
-    return c.processed_at is not None and c.scored_criteria_version == criteria_version
+def _already_scored(c: Candidate, criteria_version: int, run_started: datetime | None) -> bool:
+    """Scored for the current criteria by this run: at or after `run_started`, when the run was
+    requested (`criteria_locked_at`). A score from an earlier run of the same criteria (say, with
+    another model) is redone. Both times are naive UTC as read from the database; sessions from
+    before the lock was recorded fall back to the version alone."""
+    if c.processed_at is None or c.scored_criteria_version != criteria_version:
+        return False
+    return run_started is None or c.processed_at >= run_started
 
 
 def _apply(c: Candidate, result: ScoreResult, scored_model: str, criteria_version: int) -> None:
@@ -57,7 +63,7 @@ class ScoringRunner:
     async def run(self, job: Job) -> None:
         """Score the job's session: `queued → processing → completed`. A candidate whose scoring
         fails is marked and skipped; anything else that goes wrong propagates to the worker.
-        A resumed job keeps the scores an interrupted run already made for the current criteria."""
+        A resumed job keeps the scores the interrupted run itself made for the current criteria."""
         with session_scope(self._engine) as db:
             await self._run(db, job)
 
@@ -87,7 +93,8 @@ class ScoringRunner:
             provider = None
         scored_model = self._llm.audit_stamp
 
-        kept = [c for c in candidates if job.resumed and _already_scored(c, criteria_version)]
+        run_started = session.criteria_locked_at
+        kept = [c for c in candidates if job.resumed and _already_scored(c, criteria_version, run_started)]
         kept_ids = {c.id for c in kept}
         processed = len(kept)
         qualified = sum(1 for c in kept if c.passed_dealbreakers)

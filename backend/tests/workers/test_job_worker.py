@@ -3,7 +3,7 @@
 Every wait on the worker is bounded by WAIT and fails loudly; no test asserts on elapsed time."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlmodel import Session, SQLModel, select
@@ -183,12 +183,16 @@ def test_two_sessions_score_in_parallel(engine, llm, monkeypatch):
         assert _session(engine, sid).processed_count == 1
 
 
-def _seed_partly_scored(engine) -> str:
-    """resume-1 scored at the current criteria (v2), resume-2 at an old version, resume-3 not yet."""
-    sid = _seed(engine, SessionStatus.QUEUED, n=3, criteria_version=2)
+def _seed_partly_scored(engine, *, scored_at: datetime | None = None) -> str:
+    """A run requested a minute ago: resume-1 scored at the current criteria (v2), resume-2 at an
+    old version, resume-3 not yet. `scored_at`: when resume-1 and resume-2 were scored (default now)."""
+    now = datetime.now(UTC)
+    sid = _seed(
+        engine, SessionStatus.QUEUED, n=3, criteria_version=2, criteria_locked_at=now - timedelta(minutes=1)
+    )
     with Session(engine) as db:
         cands = {c.original_text: c for c in db.exec(select(Candidate)).all()}
-        now = datetime.now(UTC)
+        now = scored_at or now
         c1, c2 = cands["resume-1"], cands["resume-2"]
         c1.processed_at, c1.scored_criteria_version, c1.passed_dealbreakers = now, 2, True
         c2.processed_at, c2.scored_criteria_version, c2.passed_dealbreakers = now, 1, False
@@ -207,6 +211,18 @@ def test_resumed_job_skips_scored_candidates(engine, llm, scored):
     s = _session(engine, sid)
     assert (s.status, s.processed_count, s.qualified_count) == (SessionStatus.COMPLETED, 3, 3)
     assert all(c.scored_criteria_version == 2 for c in _candidates(engine, sid).values())
+
+
+def test_resumed_job_rescores_what_an_earlier_run_scored(engine, llm, scored):
+    # Re-run of a completed session with the same criteria (e.g. after switching model), then the
+    # server stopped: resume-1's score is from the previous run, so the resumed job redoes it
+    sid = _seed_partly_scored(engine, scored_at=datetime.now(UTC) - timedelta(hours=1))
+    _add_job(engine, sid, resumed=True)
+
+    asyncio.run(_worker(engine, llm).run_until_idle())
+
+    assert sorted(scored) == ["resume-1", "resume-2", "resume-3"]
+    assert _session(engine, sid).processed_count == 3
 
 
 def test_user_rerun_rescores_everyone(engine, llm, scored):

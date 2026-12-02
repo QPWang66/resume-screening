@@ -32,9 +32,10 @@ Make a scoring run a row in a `jobs` table and run it with an asyncio worker ins
   failed instead ("Interrupted too many times") and its session moves to `failed`, so a resume
   that crashes the process cannot loop forever. A session that is `queued` or `processing` with
   no active job (left by the old runner) gets a new resumed job.
-- **Resumed jobs skip finished work.** A resumed job keeps every candidate already scored for the
-  current criteria version. A run the user starts rescores everyone, as before, so re-running
-  after switching models still rescores.
+- **Resumed jobs skip finished work.** A resumed job keeps every candidate the interrupted run
+  itself scored: the current criteria version, scored at or after the run was requested
+  (`criteria_locked_at`). A run the user starts rescores everyone, as before, so re-running after
+  switching models still rescores, even if that re-run is interrupted and resumed.
 - **Shutdown.** The lifespan cancels the worker and its tasks; their rows stay `running` and are
   picked up by the next start's recovery.
 - The worker lives on the server's event loop on purpose: the async LLM clients' pooled

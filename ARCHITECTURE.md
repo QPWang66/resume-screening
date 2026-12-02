@@ -127,7 +127,7 @@ sequenceDiagram
     W->>DB: on start, re-queue running jobs as resumed (fail them after JOB_MAX_ATTEMPTS)
     W->>DB: claim the resumed job
     W->>R: run(job)
-    R->>DB: keep candidates already scored for this criteria version
+    R->>DB: keep candidates this run already scored (same criteria, since the request)
     R->>LLM: score only the remaining resumes
     R->>LLM: pool summary (scores and one-liners only, no resume text)
     R->>DB: session to completed
