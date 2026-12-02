@@ -26,7 +26,7 @@ try:
         for path in tesseract_paths:
             if os.path.exists(path):
                 pytesseract.pytesseract.tesseract_cmd = path
-                logger.info(f"Found Tesseract at: {path}")
+                logger.info("Found Tesseract at: %s", path)
                 break
 
         # Find Poppler path for Windows (required by pdf2image)
@@ -41,7 +41,7 @@ try:
         for path in poppler_paths:
             if os.path.exists(path):
                 POPPLER_PATH = path
-                logger.info(f"Found Poppler at: {path}")
+                logger.info("Found Poppler at: %s", path)
                 break
 
     # Verify Tesseract is actually working
@@ -50,11 +50,11 @@ try:
         OCR_AVAILABLE = True
         logger.info("OCR dependencies loaded successfully")
     except Exception as e:
-        logger.info(f"Tesseract not found or not working: {e}")
+        logger.info("Tesseract not found or not working: %s", e)
         logger.info("Install Tesseract OCR: https://github.com/UB-Mannheim/tesseract/wiki")
 
 except ImportError as e:
-    logger.warning(f"OCR dependencies not installed: {e}. Run: pip install pdf2image pytesseract pillow")
+    logger.warning("OCR dependencies not installed: %s. Run: pip install pdf2image pytesseract pillow", e)
 
 
 def extract_text_from_pdf(file_content: bytes) -> tuple[str, str | None]:
@@ -84,7 +84,7 @@ def extract_text_from_pdf(file_content: bytes) -> tuple[str, str | None]:
             return text, None
 
     except Exception as e:
-        logger.error(f"Error in standard PDF extraction: {e}")
+        logger.error("Error in standard PDF extraction: %s", e)
         text = ""
 
     # If standard extraction failed or returned minimal text, try OCR
@@ -98,7 +98,7 @@ def extract_text_from_pdf(file_content: bytes) -> tuple[str, str | None]:
                 images = convert_from_bytes(file_content, dpi=200)
 
             ocr_text = ""
-            for i, image in enumerate(images):
+            for image in images:
                 page_text = pytesseract.image_to_string(image)
                 if page_text:
                     ocr_text += page_text + "\n"
@@ -113,13 +113,16 @@ def extract_text_from_pdf(file_content: bytes) -> tuple[str, str | None]:
                 return "", warning
 
         except Exception as e:
-            logger.error(f"OCR extraction failed: {e}")
+            logger.error("OCR extraction failed: %s", e)
             warning = f"OCR failed: {e!s}"
             return text if text else "", warning
     else:
         # OCR not available
         if len(text) < 50:
-            warning = "Image-based PDF detected but OCR is not available. Install Tesseract OCR to process this file."
+            warning = (
+                "Image-based PDF detected but OCR is not available. "
+                "Install Tesseract OCR to process this file."
+            )
             return "", warning
 
     return text, warning
@@ -140,7 +143,7 @@ def extract_text_from_docx(file_content: bytes) -> tuple[str, str | None]:
     try:
         doc = docx.Document(io.BytesIO(file_content))
     except Exception as e:
-        logger.error(f"DOCX extraction failed: {e}")
+        logger.error("DOCX extraction failed: %s", e)
         return "", "Could not read Word document (may be corrupted)"
     parts = [p.text for p in doc.paragraphs]
     for table in doc.tables:

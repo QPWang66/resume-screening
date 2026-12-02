@@ -17,7 +17,7 @@ async def generate_criteria(job_description: str, notes: str = "") -> tuple[dict
 
 
 async def refine_criteria(
-    current_human: str, current_json: dict, feedback: str, conversation_history: list = None
+    current_human: str, current_json: dict, feedback: str, conversation_history: list | None = None
 ) -> tuple[dict, dict]:
     """
     Refine existing criteria based on HR feedback.

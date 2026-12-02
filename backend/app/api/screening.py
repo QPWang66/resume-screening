@@ -53,8 +53,8 @@ def _session_title(s: ScreeningSession) -> str:
     match = _ROLE_PATTERN.search(s.job_description)
     if match:
         return match.group(1).strip()
-    lines = [l.strip() for l in s.job_description.splitlines() if l.strip()]
-    first = next((l for l in lines if l.lower().rstrip(":") not in _GENERIC_HEADINGS), "Untitled role")
+    lines = [ln.strip() for ln in s.job_description.splitlines() if ln.strip()]
+    first = next((ln for ln in lines if ln.lower().rstrip(":") not in _GENERIC_HEADINGS), "Untitled role")
     return first[:80]
 
 
@@ -132,7 +132,7 @@ async def start_screening(request: SessionCreate, session: Session = Depends(get
         structured = criteria_output.get("structured")
 
         if not human_readable:
-            logger.error(f"LLM response missing 'human_readable'. Got keys: {list(criteria_output.keys())}")
+            logger.error("LLM response missing 'human_readable'. Got keys: %s", list(criteria_output.keys()))
             raise ValueError("LLM did not return human_readable criteria")
 
         db_session.criteria_human_readable = human_readable
@@ -143,7 +143,7 @@ async def start_screening(request: SessionCreate, session: Session = Depends(get
         db_session.total_output_tokens = usage.get("output_tokens", 0)
     except Exception as e:
         logger.exception("Failed to generate criteria")
-        raise HTTPException(status_code=500, detail=f"Criteria generation failed: {e!s}")
+        raise HTTPException(status_code=500, detail=f"Criteria generation failed: {e!s}") from e
 
     session.add(db_session)
     session.commit()
@@ -351,7 +351,7 @@ async def refine_session_criteria(
         }
     except Exception as e:
         logger.exception("Criteria refinement failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/{session_id}/process")
@@ -534,7 +534,9 @@ async def suggest_interview_questions(session_id: str, candidate_id: str, db: Se
         )
     except Exception:
         logger.exception("Interview question generation failed")
-        raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
+        raise HTTPException(
+            status_code=502, detail="The AI did not return usable questions. Try again."
+        ) from None
 
     session.total_input_tokens = (session.total_input_tokens or 0) + usage.get("input_tokens", 0)
     session.total_output_tokens = (session.total_output_tokens or 0) + usage.get("output_tokens", 0)

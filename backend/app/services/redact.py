@@ -9,7 +9,7 @@ _YEAR = re.compile(r"(?:19|20)\d\d")
 _DATE = re.compile(r"\d{1,2}[-./]\d{1,2}[-./](?:19|20)\d\d")
 _ISO_DATE = re.compile(r"(?:19|20)\d\d[-./]\d{1,2}(?:[-./]\d{1,2})?(?!\d)")
 _IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
-_NAME_WORD = re.compile(r"[^\W\d_](?:[^\W\d_]|['’.-])*")
+_NAME_WORD = re.compile(r"[^\W\d_](?:[^\W\d_]|['’.-])*")  # noqa: RUF001
 _TITLE = re.compile(r"^(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.?\s+", re.IGNORECASE)
 _LINE = re.compile(r"^[ \t]*(\S[^\n]*?)[ \t]*$", re.MULTILINE)
 _PARTICLES = {
@@ -32,7 +32,41 @@ _PARTICLES = {
     "y",
 }
 _STOP = set(
-    ["resume", "résumé", "curriculum", "vitae", "cv", "summary", "profile", "professional", "experience", "education", "skills", "objective", "contact", "career", "work", "history", "references", "projects", "certifications", "about", "me", "engineer", "developer", "manager", "analyst", "designer", "consultant", "intern", "senior", "junior", "lead", "software", "data"]
+    [
+        "resume",
+        "résumé",
+        "curriculum",
+        "vitae",
+        "cv",
+        "summary",
+        "profile",
+        "professional",
+        "experience",
+        "education",
+        "skills",
+        "objective",
+        "contact",
+        "career",
+        "work",
+        "history",
+        "references",
+        "projects",
+        "certifications",
+        "about",
+        "me",
+        "engineer",
+        "developer",
+        "manager",
+        "analyst",
+        "designer",
+        "consultant",
+        "intern",
+        "senior",
+        "junior",
+        "lead",
+        "software",
+        "data",
+    ]
 )
 
 
@@ -72,7 +106,7 @@ def _name_words(line: str):
 
 def _detect_name(text: str):
     """Return (name_line_span, words) from the first 3 non-empty lines."""
-    for _, m in zip(range(3), _LINE.finditer(text)):
+    for _, m in zip(range(3), _LINE.finditer(text), strict=False):
         words = _name_words(m.group(1))
         if words:
             return m.span(1), words

@@ -28,7 +28,7 @@ def _url(sid, cid):
 
 def test_generates_stores_and_returns(client, db, make_session, fake_llm):
     sid, cid = _seed(db, make_session)
-    fake = fake_llm([{"questions": QS + [{"question": "6th?", "why": ""}]}])
+    fake = fake_llm([{"questions": [*QS, {"question": "6th?", "why": ""}]}])
     r = client.post(_url(sid, cid))
     assert r.status_code == 200
     assert r.json()["questions"] == QS

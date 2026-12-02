@@ -46,7 +46,7 @@ async def process_session_background(session_id: str):
         await _process_session_async(session_id)
     except Exception:
         # Without this the session sits in "processing" forever and the UI spins
-        logger.exception(f"Batch processing crashed for session {session_id}")
+        logger.exception("Batch processing crashed for session %s", session_id)
         with Session(engine) as db:
             session = db.get(ScreeningSession, session_id)
             if session:
@@ -60,7 +60,7 @@ async def _process_session_async(session_id: str):
     Background task to process all resumes in a session.
     Tracks token usage across all LLM calls.
     """
-    logger.info(f"Starting batch processing for session {session_id}")
+    logger.info("Starting batch processing for session %s", session_id)
 
     with Session(engine) as db:
         session = db.get(ScreeningSession, session_id)
@@ -97,7 +97,7 @@ async def _process_session_async(session_id: str):
                     result, usage = await score_resume(text, criteria_json)
                     return candidate_id, result, usage
                 except Exception as e:
-                    logger.error(f"Failed to score candidate {candidate_id}: {e}")
+                    logger.error("Failed to score candidate %s: %s", candidate_id, e)
                     return candidate_id, None, empty_usage
 
         by_id = {c.id: c for c in candidates}
@@ -139,7 +139,7 @@ async def _process_session_async(session_id: str):
                     if candidate.passed_dealbreakers:
                         qualified += 1
                 except Exception as e:
-                    logger.error(f"Failed to save result for candidate {candidate_id}: {type(e).__name__}")
+                    logger.error("Failed to save result for candidate %s: %s", candidate_id, type(e).__name__)
                     candidate.processed_at = None
                     mark_scoring_failed(candidate)
             else:
@@ -187,7 +187,7 @@ async def _process_session_async(session_id: str):
                 session.total_cache_creation_tokens = total_cache_creation_tokens
                 session.total_cache_read_tokens = total_cache_read_tokens
             except Exception as e:
-                logger.error(f"Pool insights failed for session {session_id}: {type(e).__name__}")
+                logger.error("Pool insights failed for session %s: %s", session_id, type(e).__name__)
 
         session.status = "completed"
         db.add(session)
@@ -196,7 +196,11 @@ async def _process_session_async(session_id: str):
         # Log with cache savings info
         cache_savings = total_cache_read_tokens
         logger.info(
-            f"Completed batch processing for session {session_id}. "
-            f"Tokens: {total_input_tokens} in, {total_output_tokens} out. "
-            f"Cache: {total_cache_creation_tokens} created, {cache_savings} read (saved)"
+            "Completed batch processing for session %s. Tokens: %s in, %s out. "
+            "Cache: %s created, %s read (saved)",
+            session_id,
+            total_input_tokens,
+            total_output_tokens,
+            total_cache_creation_tokens,
+            cache_savings,
         )

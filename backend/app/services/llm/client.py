@@ -22,7 +22,7 @@ def load_saved_config() -> LLMConfig | None:
     except FileNotFoundError:
         return None
     except Exception as e:
-        logger.warning(f"Ignoring unreadable {SAVED_CONFIG.name}: {type(e).__name__}")
+        logger.warning("Ignoring unreadable %s: %s", SAVED_CONFIG.name, type(e).__name__)
         return None
 
 
@@ -50,7 +50,7 @@ class LLMClient:
         self.api_key = config.api_key
         self.client = None  # Reset client
 
-        logger.info(f"Reconfiguring LLM Client: Provider={self.provider}, Model={self.model}")
+        logger.info("Reconfiguring LLM Client: Provider=%s, Model=%s", self.provider, self.model)
 
         if self.provider == "anthropic":
             if not self.api_key:
@@ -86,7 +86,7 @@ class LLMClient:
             response = await self.client.models.list()
             return [m.id for m in response.data if not is_blocked_model(m.id)]
         except Exception as e:
-            logger.error(f"Failed to list models: {e}")
+            logger.error("Failed to list models: %s", e)
             return []
 
         return []
@@ -105,7 +105,7 @@ class LLMClient:
             return {"status": "offline", "provider": self.provider, "error": str(e)}
 
     async def generate_json(
-        self, system: str, user: str, model: str = None, use_cache: bool = False
+        self, system: str, user: str, model: str | None = None, use_cache: bool = False
     ) -> tuple[dict, dict]:
         """
         Generate JSON response from LLM.
@@ -196,13 +196,16 @@ class LLMClient:
         except json.JSONDecodeError as e:
             # Never log the raw output: it can echo resume text (personal data)
             logger.error(
-                f"LLM JSON parse error: {type(e).__name__} "
-                f"(provider={self.provider}, model={target_model}, raw_length={len(content) if content else 0})"
+                "LLM JSON parse error: %s (provider=%s, model=%s, raw_length=%d)",
+                type(e).__name__,
+                self.provider,
+                target_model,
+                len(content) if content else 0,
             )
-            raise ValueError(f"Failed to parse LLM response as JSON: {type(e).__name__}")
+            raise ValueError(f"Failed to parse LLM response as JSON: {type(e).__name__}") from e
         except Exception as e:
-            logger.error(f"LLM Error ({self.provider}): {e}")
-            raise e
+            logger.error("LLM Error (%s): %s", self.provider, e)
+            raise
 
 
 llm_client = LLMClient()

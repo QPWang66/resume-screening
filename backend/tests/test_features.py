@@ -107,7 +107,9 @@ def test_flow(client, db, make_session, make_docx):
 def test_titles():
     from app.api.screening import _session_title
 
-    T = lambda jd, title=None: _session_title(ScreeningSession(job_description=jd, keep_count=1, title=title))
+    def T(jd, title=None):
+        return _session_title(ScreeningSession(job_description=jd, keep_count=1, title=title))
+
     assert T("Job Summary\nWe are seeking a Data Analyst Intern to join our team.") == "Data Analyst Intern"
     assert T("Job Summary:\nSenior Engineer\nBuild things.") == "Senior Engineer"
     assert T("anything", title="  QA Lead ") == "QA Lead"
@@ -124,7 +126,7 @@ def test_fake_llm_fixture(fake_llm):
     assert fake.calls == [{"system": "s", "user": "u"}]
     try:
         asyncio.run(llm_client.generate_json(system="s", user="u"))
-        assert False, "expected exhaustion"
+        raise AssertionError("expected exhaustion")
     except AssertionError as e:
         assert "exhausted" in str(e)
 

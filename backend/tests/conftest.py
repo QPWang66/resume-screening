@@ -55,7 +55,7 @@ def make_docx():
             if "\t" in line:
                 cells = line.split("\t")
                 row = d.add_table(rows=1, cols=len(cells)).rows[0]
-                for cell, val in zip(row.cells, cells):
+                for cell, val in zip(row.cells, cells, strict=False):
                     cell.text = val
             else:
                 d.add_paragraph(line)

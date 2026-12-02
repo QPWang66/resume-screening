@@ -37,7 +37,7 @@ async def update_llm_config(config: LLMConfig):
         save_config(config)  # remembered across restarts
         return llm_client.get_config()
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("/llm/models", response_model=list[str])

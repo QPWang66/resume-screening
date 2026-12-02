@@ -56,7 +56,7 @@ def test_anthropic_skips_thinking_and_sends_no_temperature(use_cache):
         SimpleNamespace(type="text", text='{"ok": true}'),
     ]
     c = _anthropic_client_returning(blocks, sent)
-    result, usage = asyncio.run(c.generate_json(system="s", user="u", use_cache=use_cache))
+    result, _usage = asyncio.run(c.generate_json(system="s", user="u", use_cache=use_cache))
     assert result == {"ok": True}
     assert "temperature" not in sent[0]
     assert sent[0]["max_tokens"] >= 16000
