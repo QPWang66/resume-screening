@@ -45,6 +45,10 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --import-mode=importlib --cov=app --cov-report=term-missing"
+filterwarnings = [
+    # Upstream: starlette's TestClient still names anyio's deprecated BlockingPortal alias
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning:starlette.testclient",
+]
 
 [tool.coverage.report]
 fail_under = 95
