@@ -11,7 +11,6 @@ from app.api.deps import (
     get_upload_dir,
     get_worker,
 )
-from app.api.errors import http_errors
 from app.api.schemas import (
     CriteriaRefinementRequest,
     CriteriaRefinementResponse,
@@ -41,8 +40,7 @@ def list_sessions(review: ReviewService = Depends(get_review_service)) -> list[S
 async def start_screening(
     request: SessionCreate, criteria: CriteriaService = Depends(get_criteria_service)
 ) -> SessionResponse:
-    with http_errors(llm_status=500, llm_detail="Criteria generation failed: {}"):
-        s = await criteria.start(request)
+    s = await criteria.start(request)
     return SessionResponse(
         id=s.id,
         status=s.status,
@@ -59,8 +57,7 @@ async def start_screening(
 def get_screening_session(
     session_id: str, review: ReviewService = Depends(get_review_service)
 ) -> SessionDetail:
-    with http_errors():
-        return review.get_session(session_id)
+    return review.get_session(session_id)
 
 
 @router.delete("/{session_id}", response_model=SessionDeleted)
@@ -69,8 +66,7 @@ def delete_screening_session(
     review: ReviewService = Depends(get_review_service),
     upload_dir: Path = Depends(get_upload_dir),
 ) -> SessionDeleted:
-    with http_errors():
-        review.delete_session(session_id, upload_dir)
+    review.delete_session(session_id, upload_dir)
     return SessionDeleted(deleted=session_id)
 
 
@@ -81,8 +77,7 @@ async def refine_session_criteria(
     criteria: CriteriaService = Depends(get_criteria_service),
 ) -> CriteriaRefinementResponse:
     feedback = request.feedback or request.paste_criteria or ""
-    with http_errors(llm_status=500):
-        s, changes = await criteria.refine(session_id, feedback, pasted=not request.feedback)
+    s, changes = await criteria.refine(session_id, feedback, pasted=not request.feedback)
     return CriteriaRefinementResponse(
         criteria_human_readable=s.criteria_human_readable or "",
         criteria_json=s.criteria or {},
@@ -91,19 +86,18 @@ async def refine_session_criteria(
     )
 
 
-@router.post("/{session_id}/process", response_model=RunRequested)
+@router.post("/{session_id}/process", response_model=RunRequested, status_code=202)
 def process_resumes(
     session_id: str,
     processing: ProcessingService = Depends(get_processing_service),
     worker: JobWorker = Depends(get_worker),
 ) -> RunRequested:
-    with http_errors():
-        run = processing.request_run(session_id)  # commits the job; a second request gets 409
+    # Commits the job. A second request gets 409: one active job per session, enforced by the DB
+    run = processing.request_run(session_id)
     worker.wake()
     return run
 
 
 @router.get("/{session_id}/results", response_model=ResultsView)
 def get_results(session_id: str, review: ReviewService = Depends(get_review_service)) -> ResultsView:
-    with http_errors():
-        return review.results(session_id)
+    return review.results(session_id)

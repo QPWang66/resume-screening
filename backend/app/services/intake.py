@@ -22,6 +22,7 @@ from app.services.extraction import extract_text_from_docx, extract_text_from_pd
 logger = logging.getLogger(__name__)
 
 ACCEPTED = (".pdf", ".docx")
+UNREADABLE = "Could not read this file"
 
 
 @dataclass(frozen=True)
@@ -93,8 +94,12 @@ class IntakeService:
                     warnings.append(FileWarning(filename=filename, warning=warning))
                 self.db.add(candidate)
                 uploaded += 1
-            except Exception as e:
+            except ValueError as e:  # our own checks above: written for the reviewer
                 failed.append(FileError(filename=filename or file.filename, error=str(e)))
+            except Exception as e:
+                # A parser's message can quote the file's content: log and show only the kind
+                logger.warning("Could not read an uploaded file: %s", type(e).__name__)
+                failed.append(FileError(filename=filename or file.filename, error=UNREADABLE))
 
         session.total_resumes += uploaded
         self.sessions.add(session)

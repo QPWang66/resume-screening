@@ -71,14 +71,16 @@ class LLMRegistry:
         logger.info("LLM reconfigured: provider=%s model=%s", cfg.provider, cfg.model)
 
     def probe(self, provider: str, base_url: str | None) -> LLMProvider | None:
-        """A throwaway provider for listing another provider's models. Never saved."""
+        """A throwaway provider for listing another provider's models. Never saved.
+
+        `base_url` comes from the request: a stored key is sent only to the URL it was saved
+        with, never to one a caller names (that would hand the key to any server)."""
+        url = base_url or self._config.base_url
+        key = self._key_for(provider, None)
+        if provider == "openai" and not _same_url(url, self._config.base_url):
+            key = None
         cfg = LLMConfig.model_validate(
-            {
-                "provider": provider,
-                "model": self._config.model,
-                "base_url": base_url or self._config.base_url,
-                "api_key": self._key_for(provider, None),
-            }
+            {"provider": provider, "model": self._config.model, "base_url": url, "api_key": key}
         )
         return self._build(cfg)
 
@@ -128,3 +130,7 @@ class LLMRegistry:
         except Exception as e:
             logger.warning("Ignoring unreadable %s: %s", self._saved_path.name, type(e).__name__)
             return None
+
+
+def _same_url(a: str | None, b: str | None) -> bool:
+    return a is not None and b is not None and a.rstrip("/") == b.rstrip("/")

@@ -1,25 +1,32 @@
-"""Domain errors -> HTTP errors, in one place for the routes.
+"""Domain errors -> HTTP responses, in one place. Routes raise nothing HTTP-specific themselves.
 
-Interim: a context manager the routes wrap their service call in. To be replaced by app-level
-exception handlers, after which routes need no wrapping at all."""
+Every body is {"detail": <the domain message>}: the messages are written for the reviewer and carry
+no resume text, model output or traceback. Request validation keeps FastAPI's default 422 body."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 
-from fastapi import HTTPException
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from app.domain.errors import Conflict, LLMBadOutput, LLMUnavailable, NotFound
+from app.domain.errors import Conflict, DomainError, LLMBadOutput, LLMUnavailable, NotFound
+
+# Subclasses follow their base: InvalidTransition is a Conflict, so it is a 409 too
+STATUS: dict[type[DomainError], int] = {
+    NotFound: 404,
+    Conflict: 409,
+    LLMUnavailable: 502,
+    LLMBadOutput: 502,
+}
 
 
-@contextmanager
-def http_errors(*, llm_status: int = 502, llm_detail: str = "{}") -> Iterator[None]:
-    """`llm_status`/`llm_detail` keep a route's historical answer to an LLM failure;
-    `llm_detail` is a format string receiving the error message."""
-    try:
-        yield
-    except NotFound as e:
-        raise HTTPException(status_code=404, detail=e.message) from None
-    except Conflict as e:  # includes InvalidTransition
-        raise HTTPException(status_code=409, detail=e.message) from None
-    except (LLMUnavailable, LLMBadOutput) as e:
-        raise HTTPException(status_code=llm_status, detail=llm_detail.format(e.message)) from None
+def _responder(status: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
+    async def respond(request: Request, exc: Exception) -> JSONResponse:
+        detail = exc.message if isinstance(exc, DomainError) else ""
+        return JSONResponse(status_code=status, content={"detail": detail})
+
+    return respond
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    for kind, status in STATUS.items():
+        app.add_exception_handler(kind, _responder(status))

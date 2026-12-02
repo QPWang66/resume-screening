@@ -155,7 +155,7 @@ def test_reprocess_clears_stale_ai_output(client, engine, score_session, db, mak
         s.commit()
 
     r = client.post(f"/api/screening/{sid}/process")
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
 
     with Session(engine) as s:
         sess = s.get(ScreeningSession, sid)

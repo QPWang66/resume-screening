@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.errors import register_exception_handlers
 from app.api.middleware import RequestIdMiddleware
 from app.api.routes import candidates, export, health, sessions
 from app.api.routes import settings as settings_routes
@@ -57,10 +58,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID"],  # so the UI can quote it in a bug report
     )
     # Added last so it is outermost: the request ID is set before CORS and routes run
     app.add_middleware(RequestIdMiddleware)
 
+    register_exception_handlers(app)
     for module in (sessions, candidates, export, settings_routes):
         app.include_router(module.router, prefix=settings.API_PREFIX)
     app.include_router(health.router)

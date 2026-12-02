@@ -191,5 +191,5 @@ def test_llm_status_and_models_use_the_registry(client, fake_llm, monkeypatch, t
 def test_no_provider_fails_criteria_generation_with_a_clear_message(client, monkeypatch, tmp_path):
     monkeypatch.setattr(client.app.state, "llm", _fresh_registry(tmp_path, ANTHROPIC_API_KEY=None))
     r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
-    assert r.status_code == 500
+    assert r.status_code == 502
     assert "No AI provider is configured. Add an API key in Settings." in r.json()["detail"]

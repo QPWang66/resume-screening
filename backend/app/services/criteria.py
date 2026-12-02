@@ -7,7 +7,7 @@ from sqlmodel import Session
 from app.api.schemas import SessionCreate
 from app.db.tables import ScreeningSession
 from app.domain.enums import SessionStatus
-from app.domain.errors import DomainError
+from app.domain.errors import DomainError, LLMBadOutput, LLMUnavailable
 from app.domain.state import ensure_idle, transition
 from app.llm import tasks
 from app.llm.registry import LLMRegistry
@@ -16,6 +16,7 @@ from app.repositories.sessions import SessionRepository
 logger = logging.getLogger(__name__)
 
 PASTED_TURN = "Paste criteria"
+DRAFT_FAILED = "Criteria generation failed"
 
 
 class CriteriaService:
@@ -25,14 +26,15 @@ class CriteriaService:
         self.sessions = SessionRepository(db)
 
     async def start(self, req: SessionCreate) -> ScreeningSession:
-        """Create a session with drafted criteria. Nothing is stored if drafting fails."""
+        """Create a session with drafted criteria. Nothing is stored if drafting fails; the error
+        then says so ("Criteria generation failed: ...")."""
         try:
             draft, usage = await tasks.draft_criteria(
                 self.llm.provider, req.job_description, req.hr_notes or ""
             )
-        except DomainError:
+        except (LLMUnavailable, LLMBadOutput) as e:
             logger.exception("Failed to generate criteria")
-            raise
+            raise type(e)(f"{DRAFT_FAILED}: {e.message}") from None
         s = ScreeningSession(
             title=req.title,
             job_description=req.job_description,

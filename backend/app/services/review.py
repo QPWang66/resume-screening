@@ -22,6 +22,7 @@ from app.core.config import Settings
 from app.domain.errors import NotFound
 from app.domain.evidence import unverified_quotes
 from app.domain.redact import redact_pii
+from app.domain.state import ensure_idle
 from app.domain.titles import session_title
 from app.repositories.candidates import CandidateRepository
 from app.repositories.sessions import SessionRepository
@@ -73,7 +74,9 @@ class ReviewService:
         )
 
     def delete_session(self, id: str, upload_dir: Path) -> None:
-        """Delete the session's rows, then its uploaded resumes (personal data)."""
+        """Delete the session's rows, then its uploaded resumes (personal data). Refused while
+        screening runs: the worker would go on writing to the deleted rows."""
+        ensure_idle(self.sessions.get(id).status, "delete a screening")
         self.sessions.delete_cascade(id)
         self.db.commit()
         shutil.rmtree(upload_dir / id, ignore_errors=True)

@@ -196,3 +196,17 @@ class ReviewState(BaseModel):
 # --- Interview ---
 class InterviewQuestionsResponse(BaseModel):
     questions: list[InterviewQuestion]
+
+
+# --- Settings and health ---
+class LLMPublicConfig(BaseModel):
+    """The saved LLM settings as the Settings dialog sees them: the key only as "***" when set."""
+
+    provider: Literal["openai", "anthropic"]
+    model: str
+    base_url: str | None
+    api_key: Literal["***"] | None
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"

@@ -52,7 +52,7 @@ def test_refine_unknown_session_is_404(client):
 def test_criteria_without_human_readable_is_retried_then_rejected(client, fake_llm):
     fake = fake_llm([{"structured": {}}, {"structured": {}}])
     r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
-    assert r.status_code == 500
+    assert r.status_code == 502
     assert r.json()["detail"] == "Criteria generation failed: The AI returned an unusable answer. Try again."
     assert len(fake.calls) == 2
 
@@ -65,7 +65,7 @@ def test_unusable_reply_never_reaches_logs_even_via_tracebacks(client, fake_llm,
     fake_llm([bad, bad])
     caplog.set_level(logging.DEBUG)
     r = client.post("/api/screening/start", json={"job_description": "Backend developer", "keep_count": 5})
-    assert r.status_code == 500
+    assert r.status_code == 502
     assert sentinel not in r.text
 
     fmt = logging.Formatter("%(name)s %(levelname)s %(message)s")

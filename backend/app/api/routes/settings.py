@@ -1,31 +1,30 @@
 """The LLM settings dialog: provider, model, key; model lists; provider health."""
 
-from typing import Any, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from app.api.deps import get_llm
+from app.api.schemas import LLMPublicConfig
 from app.domain.errors import LLMUnavailable
 from app.llm.config import LLMConfig
+from app.llm.provider import HealthStatus
 from app.llm.registry import LLMRegistry
 
 router = APIRouter(prefix="/config", tags=["config"])
 
 
-@router.get("/llm", response_model=dict)
-def get_llm_config(llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
+@router.get("/llm", response_model=LLMPublicConfig)
+def get_llm_config(llm: LLMRegistry = Depends(get_llm)) -> LLMPublicConfig:
     """Current LLM configuration (the key masked)."""
-    return llm.public_config()
+    return LLMPublicConfig.model_validate(llm.public_config())
 
 
-@router.post("/llm", response_model=dict)
-def update_llm_config(config: LLMConfig, llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
+@router.post("/llm", response_model=LLMPublicConfig)
+def update_llm_config(config: LLMConfig, llm: LLMRegistry = Depends(get_llm)) -> LLMPublicConfig:
     """Update LLM configuration (remembered across restarts)."""
-    try:
-        llm.configure(config)
-        return llm.public_config()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    llm.configure(config)
+    return LLMPublicConfig.model_validate(llm.public_config())
 
 
 @router.get("/llm/models", response_model=list[str])
@@ -34,7 +33,8 @@ async def list_llm_models(
     base_url: str | None = None,
     llm: LLMRegistry = Depends(get_llm),
 ) -> list[str]:
-    """List models for the given provider (defaults to the active one), without saving anything."""
+    """List models for the given provider (defaults to the active one), without saving anything.
+    A stored key goes only to the base URL it was saved with."""
     if not provider:
         try:
             return await llm.provider.list_models()
@@ -44,7 +44,7 @@ async def list_llm_models(
     return await probe.list_models() if probe else []
 
 
-@router.get("/llm/status", response_model=dict)
-async def get_llm_status(llm: LLMRegistry = Depends(get_llm)) -> dict[str, Any]:
+@router.get("/llm/status", response_model=HealthStatus, response_model_exclude_none=True)
+async def get_llm_status(llm: LLMRegistry = Depends(get_llm)) -> HealthStatus:
     """Check LLM provider health status."""
-    return (await llm.health()).model_dump(exclude_none=True)
+    return await llm.health()
