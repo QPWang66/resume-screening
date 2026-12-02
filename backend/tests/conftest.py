@@ -1,6 +1,7 @@
 """Shared pytest fixtures. Env vars are set before `app` is imported."""
 
 import io
+import json
 import os
 import sys
 import tempfile
@@ -17,6 +18,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
 from app.database import engine  # noqa: E402
+from app.domain.usage import TokenUsage  # noqa: E402
+from app.llm.provider import HealthStatus  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import ScreeningSession  # noqa: E402
 
@@ -64,6 +67,40 @@ def make_docx():
         return buf.getvalue()
 
     return _make
+
+
+class FakeLLMProvider:
+    """An `LLMProvider` that replays canned replies. `responses` is a list consumed in order, or a
+    callable `(system, user) -> reply`; a dict reply is sent as JSON text, a str reply verbatim."""
+
+    def __init__(self, responses, *, name: str = "fake", model: str = "fake-model"):
+        self.responses = responses
+        self.name = name
+        self.model = model
+        self.calls: list[dict] = []
+        self._i = 0
+
+    async def complete_json(self, system, user, *, cache_system=False):
+        self.calls.append({"system": system, "user": user, "cache_system": cache_system})
+        if callable(self.responses):
+            reply = self.responses(system, user)
+        else:
+            assert self._i < len(self.responses), "fake_llm responses exhausted"
+            reply = self.responses[self._i]
+            self._i += 1
+        return (reply if isinstance(reply, str) else json.dumps(reply)), TokenUsage(10, 5)
+
+    async def list_models(self):
+        return [self.model]
+
+    async def health(self):
+        return HealthStatus(status="online", provider=self.name, model=self.model)
+
+
+@pytest.fixture
+def fake_provider():
+    """The FakeLLMProvider class, for tests that drive a provider directly."""
+    return FakeLLMProvider
 
 
 class FakeLLM:
