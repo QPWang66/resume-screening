@@ -1,106 +1,72 @@
-import logging
-import os
-import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
-from sqlmodel import Session, func, select
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
+from sqlmodel import Session
 
 from app.api.deps import get_llm
 from app.api.errors import http_errors
 from app.api.schemas import (
+    CandidateDetail,
     CriteriaRefinementRequest,
     CriteriaRefinementResponse,
     ImportReport,
+    InterviewQuestionsResponse,
+    ResultsView,
+    ReviewState,
+    ReviewUpdate,
     RunRequested,
     SessionCreate,
+    SessionDeleted,
+    SessionDetail,
     SessionResponse,
+    SessionSummary,
     UploadReport,
 )
 from app.config import settings
 from app.db.engine import get_session
-from app.db.tables import Candidate, CriteriaConversation, Job, ScreeningSession
-from app.domain.enums import Decision, SessionStatus
-from app.domain.evidence import unverified_quotes
-from app.domain.redact import redact_pii
-from app.domain.titles import session_title
-from app.llm import tasks
+from app.domain.enums import SessionStatus
 from app.llm.registry import LLMRegistry
 from app.repositories.jobs import JobRepository
-from app.schemas.common import CandidateDetailResponse, CandidateReviewUpdate
 from app.services.batch_processor import process_session_background
 from app.services.criteria import CriteriaService
 from app.services.intake import IncomingFile, IntakeService
+from app.services.interview import InterviewService
 from app.services.processing import ProcessingService
+from app.services.review import ReviewService
 
 router = APIRouter(prefix="/screening", tags=["screening"])
-logger = logging.getLogger(__name__)
 
 
-def _session_title(s: ScreeningSession) -> str:
-    return session_title(s.title, s.job_description)
+def _review(db: Session) -> ReviewService:
+    return ReviewService(db, settings)
 
 
-@router.get("/sessions", response_model=list)
-async def list_sessions(db: Session = Depends(get_session)):
-    sessions = db.exec(select(ScreeningSession).order_by(ScreeningSession.created_at.desc())).all()
-    shortlisted = dict(
-        db.exec(
-            select(Candidate.session_id, func.count())
-            .where(Candidate.decision == Decision.SHORTLIST)
-            .group_by(Candidate.session_id)
-        ).all()
-    )
-    return [
-        {
-            "id": s.id,
-            "title": _session_title(s),
-            "created_at": s.created_at,
-            "status": s.status,
-            "total_resumes": s.total_resumes,
-            "qualified_count": s.qualified_count,
-            "shortlisted_count": shortlisted.get(s.id, 0),
-        }
-        for s in sessions
-    ]
+def _intake(db: Session) -> IntakeService:
+    return IntakeService(db, Path(settings.UPLOAD_DIR), settings.MAX_UPLOAD_MB)
 
 
-@router.get("/{session_id}", response_model=dict)
-async def get_screening_session(session_id: str, db: Session = Depends(get_session)):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return {
-        "id": session.id,
-        "title": _session_title(session),
-        "status": session.status,
-        "blind_mode": bool(session.blind_mode),
-        "criteria_human_readable": session.criteria_human_readable,
-        "criteria_json": session.criteria,
-    }
+@router.get("/sessions", response_model=list[SessionSummary])
+async def list_sessions(db: Session = Depends(get_session)) -> list[SessionSummary]:
+    return _review(db).list_sessions()
 
 
-@router.delete("/{session_id}", response_model=dict)
-async def delete_screening_session(session_id: str, db: Session = Depends(get_session)):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    # Foreign keys are enforced, so every table referencing the session is cleared too
-    # (the flush orders child deletes before the parent's)
-    for model in (Candidate, CriteriaConversation, Job):
-        for row in db.exec(select(model).where(model.session_id == session_id)).all():
-            db.delete(row)
-    db.delete(session)
-    db.commit()
-    # Uploaded resumes are personal data: remove them with the session
-    shutil.rmtree(os.path.join(settings.UPLOAD_DIR, session_id), ignore_errors=True)
-    return {"deleted": session_id}
+@router.get("/{session_id}", response_model=SessionDetail)
+async def get_screening_session(session_id: str, db: Session = Depends(get_session)) -> SessionDetail:
+    with http_errors():
+        return _review(db).get_session(session_id)
+
+
+@router.delete("/{session_id}", response_model=SessionDeleted)
+async def delete_screening_session(session_id: str, db: Session = Depends(get_session)) -> SessionDeleted:
+    with http_errors():
+        _review(db).delete_session(session_id, Path(settings.UPLOAD_DIR))
+    return SessionDeleted(deleted=session_id)
 
 
 @router.post("/start", response_model=SessionResponse)
 async def start_screening(
     request: SessionCreate, db: Session = Depends(get_session), llm: LLMRegistry = Depends(get_llm)
-):
+) -> SessionResponse:
     with http_errors(llm_status=500, llm_detail="Criteria generation failed: {}"):
         s = await CriteriaService(db, llm).start(request)
     return SessionResponse(
@@ -118,7 +84,7 @@ async def start_screening(
 @router.post("/{session_id}/upload", response_model=UploadReport)
 async def upload_resumes(
     session_id: str, files: list[UploadFile] = File(...), db: Session = Depends(get_session)
-):
+) -> UploadReport:
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     # Read one byte past the cap so an oversize file is detected without reading all of it
     incoming = [IncomingFile(f.filename or "", f.file.read(max_bytes + 1)) for f in files]
@@ -127,14 +93,10 @@ async def upload_resumes(
 
 
 @router.post("/{session_id}/import-past", response_model=ImportReport)
-async def import_past_applicants(session_id: str, db: Session = Depends(get_session)):
+async def import_past_applicants(session_id: str, db: Session = Depends(get_session)) -> ImportReport:
     """Copy applicants (text + file) from other sessions into this one, skipping duplicate text."""
     with http_errors():
         return _intake(db).import_past(session_id)
-
-
-def _intake(db: Session) -> IntakeService:
-    return IntakeService(db, Path(settings.UPLOAD_DIR), settings.MAX_UPLOAD_MB)
 
 
 @router.post("/{session_id}/criteria/refine", response_model=CriteriaRefinementResponse)
@@ -143,7 +105,7 @@ async def refine_session_criteria(
     request: CriteriaRefinementRequest,
     db: Session = Depends(get_session),
     llm: LLMRegistry = Depends(get_llm),
-):
+) -> CriteriaRefinementResponse:
     feedback = request.feedback or request.paste_criteria or ""
     with http_errors(llm_status=500):
         s, changes = await CriteriaService(db, llm).refine(session_id, feedback, pasted=not request.feedback)
@@ -161,185 +123,44 @@ async def process_resumes(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_session),
     llm: LLMRegistry = Depends(get_llm),
-):
+) -> RunRequested:
     with http_errors():
         run = ProcessingService(db, JobRepository(db)).request_run(session_id)
     background_tasks.add_task(process_session_background, session_id, llm)
     return run
 
 
-@router.get("/{session_id}/results", response_model=dict)  # Using dict for flexibility with insights
-async def get_results(session_id: str, db: Session = Depends(get_session)):
-    session = db.get(ScreeningSession, session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    # Get candidates ranked
-    # Ranking logic: Passed dealbreakers first, then score
-    candidates = db.exec(
-        select(Candidate)
-        .where(Candidate.session_id == session_id)
-        .order_by(Candidate.passed_dealbreakers.desc(), Candidate.final_score.desc())
-    ).all()
-
-    # Simple transform to response schema - include ALL candidates
-    candidate_list = []
-    skipped_count = 0
-    for c in candidates:
-        if c.processed_at is not None:  # Processed candidates
-            candidate_list.append(
-                {
-                    "id": c.id,
-                    "filename": c.filename,
-                    "final_score": c.final_score or 0,
-                    "passed_dealbreakers": c.passed_dealbreakers,
-                    "one_liner": c.one_liner,
-                    "rejection_reason": c.rejection_reason,
-                    "extraction_warning": c.extraction_warning,
-                    "decision": c.decision,
-                    "notes": c.notes,
-                    "duplicate_of": c.duplicate_of,
-                    "imported_from_session": c.imported_from_session,
-                }
-            )
-        elif c.extraction_warning:  # Failed to extract - show in results with warning
-            skipped_count += 1
-            candidate_list.append(
-                {
-                    "id": c.id,
-                    "filename": c.filename,
-                    "final_score": None,
-                    "passed_dealbreakers": None,
-                    "one_liner": None,
-                    "rejection_reason": None,
-                    "extraction_warning": c.extraction_warning,
-                    "skipped": True,
-                    "duplicate_of": c.duplicate_of,
-                    "imported_from_session": c.imported_from_session,
-                }
-            )
-
-    pricing = None
-    if settings.LLM_PRICE_INPUT_PER_MTOK is not None and settings.LLM_PRICE_OUTPUT_PER_MTOK is not None:
-        pricing = {
-            "input": settings.LLM_PRICE_INPUT_PER_MTOK,
-            "output": settings.LLM_PRICE_OUTPUT_PER_MTOK,
-            "cache_write": settings.LLM_PRICE_CACHE_WRITE_PER_MTOK,
-            "cache_read": settings.LLM_PRICE_CACHE_READ_PER_MTOK,
-        }
-
-    return {
-        "session": {
-            "id": session.id,
-            "title": _session_title(session),
-            "total_resumes": session.total_resumes,
-            "processed_count": session.processed_count,
-            "qualified_count": session.qualified_count,
-            "skipped_count": skipped_count,
-            "status": session.status,
-            "blind_mode": bool(session.blind_mode),
-            "total_input_tokens": session.total_input_tokens or 0,
-            "total_output_tokens": session.total_output_tokens or 0,
-            "total_cache_creation_tokens": session.total_cache_creation_tokens or 0,
-            "total_cache_read_tokens": session.total_cache_read_tokens or 0,
-            "pricing": pricing,
-        },
-        "candidates": candidate_list,
-        "insights": session.insights or {},
-    }
+@router.get("/{session_id}/results", response_model=ResultsView)
+async def get_results(session_id: str, db: Session = Depends(get_session)) -> ResultsView:
+    with http_errors():
+        return _review(db).results(session_id)
 
 
-@router.get("/{session_id}/candidate/{candidate_id}", response_model=CandidateDetailResponse)
-async def get_candidate_detail(session_id: str, candidate_id: str, db: Session = Depends(get_session)):
-    candidate = db.get(Candidate, candidate_id)
-    if not candidate or candidate.session_id != session_id:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-
-    category_scores = candidate.category_scores
-    session = db.get(ScreeningSession, session_id)
-    seen_text = (
-        redact_pii(candidate.original_text) if session and session.blind_mode else candidate.original_text
-    )
-    return CandidateDetailResponse(
-        id=candidate.id,
-        filename=candidate.filename,
-        final_score=candidate.final_score,
-        passed_dealbreakers=candidate.passed_dealbreakers,
-        one_liner=candidate.one_liner,
-        rejection_reason=candidate.rejection_reason,
-        category_scores=category_scores,
-        strengths=candidate.strengths,
-        concerns=candidate.concerns,
-        highlights=candidate.highlights,
-        original_text=candidate.original_text,
-        decision=candidate.decision,
-        notes=candidate.notes,
-        unverified_evidence=unverified_quotes(seen_text, category_scores),
-        interview_questions=candidate.interview_questions,
-        scored_model=candidate.scored_model,
-        scored_criteria_version=candidate.scored_criteria_version,
-    )
+@router.get("/{session_id}/candidate/{candidate_id}", response_model=CandidateDetail)
+async def get_candidate_detail(
+    session_id: str, candidate_id: str, db: Session = Depends(get_session)
+) -> CandidateDetail:
+    with http_errors():
+        return _review(db).candidate_detail(session_id, candidate_id)
 
 
-@router.post("/{session_id}/candidate/{candidate_id}/interview-questions", response_model=dict)
+@router.post(
+    "/{session_id}/candidate/{candidate_id}/interview-questions", response_model=InterviewQuestionsResponse
+)
 async def suggest_interview_questions(
     session_id: str,
     candidate_id: str,
     db: Session = Depends(get_session),
     llm: LLMRegistry = Depends(get_llm),
-):
-    candidate = db.get(Candidate, candidate_id)
-    if not candidate or candidate.session_id != session_id:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    if candidate.processed_at is None:
-        raise HTTPException(status_code=409, detail="Candidate has not been scored yet")
-    session = db.get(ScreeningSession, session_id)
-
-    category_scores = candidate.category_scores
-    resume_text = redact_pii(candidate.original_text) if session.blind_mode else candidate.original_text
-    try:
-        questions, usage = await tasks.suggest_interview_questions(
-            llm.provider,
-            criteria=session.criteria or {},
-            concerns=candidate.concerns or [],
-            category_scores=category_scores,
-            claims=unverified_quotes(resume_text, category_scores),
-            resume_text=resume_text,
-        )
-    except Exception:
-        logger.exception("Interview question generation failed")
-        raise HTTPException(
-            status_code=502, detail="The AI did not return usable questions. Try again."
-        ) from None
-
-    session.total_input_tokens = (session.total_input_tokens or 0) + usage.input_tokens
-    session.total_output_tokens = (session.total_output_tokens or 0) + usage.output_tokens
-    session.total_cache_creation_tokens = (
-        session.total_cache_creation_tokens or 0
-    ) + usage.cache_creation_input_tokens
-    session.total_cache_read_tokens = (session.total_cache_read_tokens or 0) + usage.cache_read_input_tokens
-    if not questions:
-        db.add(session)
-        db.commit()
-        raise HTTPException(status_code=502, detail="The AI did not return usable questions. Try again.")
-    stored = [q.model_dump() for q in questions]
-    candidate.interview_questions = stored
-    db.add(candidate)
-    db.add(session)
-    db.commit()
-    return {"questions": stored}
+) -> InterviewQuestionsResponse:
+    with http_errors():
+        questions = await InterviewService(db, llm).suggest(session_id, candidate_id)
+    return InterviewQuestionsResponse(questions=questions)
 
 
-@router.patch("/{session_id}/candidate/{candidate_id}", response_model=dict)
+@router.patch("/{session_id}/candidate/{candidate_id}", response_model=ReviewState)
 async def update_candidate_review(
-    session_id: str, candidate_id: str, request: CandidateReviewUpdate, db: Session = Depends(get_session)
-):
-    candidate = db.get(Candidate, candidate_id)
-    if not candidate or candidate.session_id != session_id:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    # Only fields the client actually sent change; decision=null clears it
-    for field, value in request.model_dump(exclude_unset=True).items():
-        setattr(candidate, field, value)
-    db.add(candidate)
-    db.commit()
-    return {"id": candidate.id, "decision": candidate.decision, "notes": candidate.notes}
+    session_id: str, candidate_id: str, request: ReviewUpdate, db: Session = Depends(get_session)
+) -> ReviewState:
+    with http_errors():
+        return _review(db).update_review(session_id, candidate_id, request)
