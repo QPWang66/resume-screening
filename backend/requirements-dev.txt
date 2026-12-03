@@ -2,6 +2,6 @@
 pytest~=8.4
 httpx~=0.28
 ruff~=0.14
-mypy~=1.18
+mypy~=2.4
 pytest-cov~=7.1
 pre-commit~=4.3
